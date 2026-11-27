@@ -5,6 +5,8 @@ Port of crypticsh/sctelemetry server/telemetry/protoset.js (extractFromBuffer + 
 from pathlib import Path
 
 from google.protobuf import descriptor_pb2, descriptor_pool, message_factory
+# imported so well-known deps exist in the default pool
+from google.protobuf import any_pb2, duration_pb2, empty_pb2, field_mask_pb2, struct_pb2, timestamp_pb2, wrappers_pb2  # noqa: F401
 from google.protobuf.message import DecodeError
 
 RESPONSE = "sc.game.telemetry.v1.TelemetryStreamResponse"
@@ -87,7 +89,10 @@ def extract(exe: Path) -> descriptor_pb2.FileDescriptorSet:
         for dep in f.dependency:
             if dep.startswith("google/protobuf/") and dep not in found and not any(o.name == dep for o in ordered):
                 p = descriptor_pb2.FileDescriptorProto()
-                descriptor_pool.Default().FindFileByName(dep).CopyToProto(p)
+                try:
+                    descriptor_pool.Default().FindFileByName(dep).CopyToProto(p)
+                except KeyError:
+                    raise SchemaError(f"{exe} imports {dep}, which is not available") from None
                 ordered.append(p)
     while pending:
         ready = [f for f in pending if all(d in {o.name for o in ordered} or d not in found for d in f.dependency)]

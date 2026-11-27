@@ -1,5 +1,7 @@
 import itertools
 import socket
+import subprocess
+import sys
 import threading
 from concurrent.futures import ThreadPoolExecutor
 
@@ -102,3 +104,21 @@ def test_protoset_roundtrip(tmp_path):
     out = tmp_path / "t.protoset"
     cli.main(["schema", str(exe), "-o", str(out)])
     assert schema.response_class(schema.load(out)).DESCRIPTOR.full_name == "sc.game.telemetry.v1.TelemetryStreamResponse"
+
+
+def test_extract_with_timestamp_dependency(tmp_path):
+    # subprocess: this module must not have timestamp_pb2 loaded already
+    code = """
+import sys, pathlib
+from google.protobuf import descriptor_pb2 as d
+from starlemetry import schema
+f = d.FileDescriptorProto(name="sc/game/telemetry/v1/api.proto", package="sc.game.telemetry.v1", syntax="proto3")
+f.dependency.append("google/protobuf/timestamp.proto")
+m = f.message_type.add(name="TelemetryStreamResponse")
+m.field.add(name="at", number=1, label=1, type=11, type_name=".google.protobuf.Timestamp")
+p = pathlib.Path(sys.argv[1]); p.write_bytes(b"xx" + f.SerializeToString())
+cls = schema.response_class(schema.extract(p))
+x = cls(); x.at.seconds = 7
+assert cls.FromString(x.SerializeToString()).at.seconds == 7
+"""
+    subprocess.run([sys.executable, "-I", "-c", code, str(tmp_path / "e.exe")], check=True)
