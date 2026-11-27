@@ -177,3 +177,52 @@ def test_render_invalid_timestamp_is_error_node(tmp_path):
     ts = timestamp_pb2.Timestamp(seconds=10**12).SerializeToString()
     raw = b"\x0a" + bytes([len(ts)]) + ts   # field 1 = valid on the wire, invalid as a Timestamp
     assert "decode error" in tree_text(dash.render(cls, 0, raw))
+
+
+def two_file_fdps(drop_types=False):
+    F = descriptor_pb2.FieldDescriptorProto
+    t = descriptor_pb2.FileDescriptorProto(name="sc/game/telemetry/v1/types.proto", package="sc.game.telemetry.v1", syntax="proto3")
+    t.message_type.add(name="ActorVitals").field.add(name="health", number=1, label=1, type=F.TYPE_FLOAT)
+    a = descriptor_pb2.FileDescriptorProto(name="sc/game/telemetry/v1/api.proto", package="sc.game.telemetry.v1", syntax="proto3")
+    a.dependency.append(t.name)
+    a.message_type.add(name="TelemetryStreamResponse").field.add(
+        name="vitals", number=1, label=1, type=F.TYPE_MESSAGE, type_name=".sc.game.telemetry.v1.ActorVitals")
+    return [] if drop_types else [t], a
+
+
+def test_extract_two_files_cross_dependency(tmp_path):
+    ts, a = two_file_fdps()
+    exe = tmp_path / "e.exe"
+    exe.write_bytes(b"MZ" + ts[0].SerializeToString() + b"\xff\xffjunk" * 20 + a.SerializeToString() + b"\xff")
+    cls = schema.response_class(schema.extract(exe))
+    m = cls(); m.vitals.health = 2.0
+    assert cls.FromString(m.SerializeToString()).vitals.health == 2.0
+
+
+def test_extract_missing_dependency_raises(tmp_path):
+    _, a = two_file_fdps(drop_types=True)
+    exe = tmp_path / "e.exe"; exe.write_bytes(b"MZ" + a.SerializeToString())
+    with pytest.raises(schema.SchemaError, match="types.proto"):
+        schema.extract(exe)
+    out = tmp_path / "o.protoset"
+    with pytest.raises(SystemExit): cli.main(["schema", str(exe), "-o", str(out)])
+    assert not out.exists()
+
+
+def test_response_class_broken_set_raises():
+    _, a = two_file_fdps(drop_types=True)
+    with pytest.raises(schema.SchemaError):
+        schema.response_class(descriptor_pb2.FileDescriptorSet(file=[a]))
+
+
+def test_render_columns_side_by_side(tmp_path):
+    cls = _cls(tmp_path); m = cls(); m.actor.vitals.health = 0.75
+    c = rich.console.Console(record=True, width=160)
+    c.print(dash.render(cls, 0, m.SerializeToString()))
+    assert "actor.vitals" in c.export_text()
+
+
+def test_record_creates_out_dir(tmp_path, monkeypatch):
+    monkeypatch.setattr(stream, "frames", lambda *a: iter([]))
+    cli.main(["record", "--out", str(tmp_path / "x" / "y")])
+    assert (tmp_path / "x" / "y").is_dir()

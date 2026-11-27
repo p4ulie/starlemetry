@@ -1,18 +1,24 @@
 # starlemetry
 
-Reads Star Citizen's local gRPC telemetry feed (server-streaming RPC on port 2942) and records it to a JSONL log. Later commands extract the schema from `StarCitizen.exe` and show a text-UI dashboard.
+Reads Star Citizen's local gRPC telemetry feed (server-streaming RPC on port 2942) and records it to a JSONL log. It can also extract the schema from `StarCitizen.exe` and show a live text-UI dashboard.
 
 > **Unofficial fan project.** starlemetry is not affiliated with, authorized, or endorsed by Cloud Imperium Games (CIG) or Roberts Space Industries (RSI). Cloud Imperium Games / Roberts Space Industries is the sole owner of all copyright, trademarks and intellectual property in *Star Citizen*, *Squadron 42* and everything related to them. All game names and data belong to their owner.
 
+## Install
+
+```
+uv venv && uv pip install -e .    # or: pipx install .   (Python >= 3.11)
+```
+
 ## Enable telemetry
 
-Add to `StarCitizen/PTU/user.cfg`:
+The feed exists in the PTU only, is off by default, and CIG has toggled it between builds. Enable it with the cvar `server-game-telemetry-enabled 1`, either in `StarCitizen/PTU/user.cfg` or typed in the in-game console. If you changed `grpc-client-server-port`, pass `--port` (default 2942).
 
-```
-server-game-telemetry-enabled 1
-```
+If the game runs on another machine, also set `grpc-client-server-external 1`.
 
-If the game runs on another machine, also add `grpc-client-server-external 1`.
+> **Security:** `grpc-client-server-external 1` binds 0.0.0.0 with no authentication. Anyone on the LAN can read your telemetry and trigger allowlisted game actions. Use it only on a trusted network and turn it off when done.
+
+`record` needs no schema. `dash` does: point `--exe` at `StarCitizen/PTU/Bin64/StarCitizen.exe`, or extract once with `starlemetry schema` and pass `--protoset`. A protoset must match the game build; re-extract after every patch.
 
 ## Commands
 
@@ -21,6 +27,8 @@ starlemetry record [--host H] [--port P] [--out DIR]   # raw frames -> starlemet
 starlemetry schema EXE -o FILE.protoset                # extract the schema from StarCitizen.exe
 starlemetry dash (--exe EXE | --protoset FILE) [--host H --port P | --replay LOG]   # live text-UI tree of every field
 ```
+
+`dash` lays out sub-trees side by side, so a wide terminal shows everything; a small terminal still clips.
 
 ## Development
 

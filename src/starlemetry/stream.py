@@ -9,7 +9,7 @@ METHOD = "/sc.game.telemetry.v1.GameTelemetryService/TelemetryStream"
 
 def frames(host: str = "127.0.0.1", port: int = 2942, retry_s: float = 2.0) -> Iterator[tuple[int, bytes]]:
     """Infinite stream of (unix_ns, raw_bytes); reconnects forever."""
-    down = False
+    down, code = False, ""
     while True:
         channel = grpc.insecure_channel(f"{host}:{port}")
         try:
@@ -17,11 +17,11 @@ def frames(host: str = "127.0.0.1", port: int = 2942, retry_s: float = 2.0) -> I
             for raw in call(b""):
                 down = False
                 yield time.time_ns(), raw
-        except grpc.RpcError:
-            pass
+        except grpc.RpcError as e:
+            code = e.code().name
         finally:
             channel.close()
         if not down:
-            print(f"starlemetry: disconnected from {host}:{port}, retrying", file=sys.stderr)
+            print(f"starlemetry: telemetry unavailable at {host}:{port} ({code}), retrying every {retry_s:g}s", file=sys.stderr)
             down = True
         time.sleep(retry_s)

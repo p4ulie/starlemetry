@@ -53,5 +53,6 @@ def _run(args, p) -> None:
             dash.run(cls, stream.frames(args.host or "127.0.0.1", args.port or 2942))
         return
     path = args.out / time.strftime("starlemetry-%Y%m%d-%H%M%S.jsonl")
+    args.out.mkdir(parents=True, exist_ok=True)
     print(path)
     log.write(path, stream.frames(args.host, args.port))

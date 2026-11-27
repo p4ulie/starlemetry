@@ -87,6 +87,8 @@ def extract(exe: Path) -> descriptor_pb2.FileDescriptorSet:
     ordered, pending = [], [f for _, f in found.values()]
     for f in pending:
         for dep in f.dependency:
+            if not dep.startswith("google/protobuf/") and dep not in found:
+                raise SchemaError(f"{exe} imports {dep}, not found in the exe")
             if dep.startswith("google/protobuf/") and dep not in found and not any(o.name == dep for o in ordered):
                 p = descriptor_pb2.FileDescriptorProto()
                 try:
@@ -99,7 +101,9 @@ def extract(exe: Path) -> descriptor_pb2.FileDescriptorSet:
         ready = ready or pending  # cycle or unknown deps: keep going
         ordered += ready
         pending = [f for f in pending if f not in ready]
-    return descriptor_pb2.FileDescriptorSet(file=ordered)
+    fds = descriptor_pb2.FileDescriptorSet(file=ordered)
+    response_class(fds)  # never hand back a set that will not load
+    return fds
 
 
 def load(path: Path) -> descriptor_pb2.FileDescriptorSet:
@@ -110,6 +114,9 @@ def load(path: Path) -> descriptor_pb2.FileDescriptorSet:
 
 def response_class(fds: descriptor_pb2.FileDescriptorSet):
     pool = descriptor_pool.DescriptorPool()
-    for f in fds.file:
-        pool.Add(f)
-    return message_factory.GetMessageClass(pool.FindMessageTypeByName(RESPONSE))
+    try:
+        for f in fds.file:
+            pool.Add(f)
+        return message_factory.GetMessageClass(pool.FindMessageTypeByName(RESPONSE))
+    except (TypeError, KeyError) as e:
+        raise SchemaError(f"schema does not load: {e}") from None
