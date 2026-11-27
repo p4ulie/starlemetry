@@ -1,0 +1,66 @@
+import itertools
+import socket
+import threading
+from concurrent.futures import ThreadPoolExecutor
+
+import grpc
+
+from starlemetry import log, stream
+
+
+def start_fake_on(port, frames):
+    def handler(request, context):
+        yield from frames
+
+    srv = grpc.server(ThreadPoolExecutor(2))
+    srv.add_generic_rpc_handlers((grpc.method_handlers_generic_handler(
+        "sc.game.telemetry.v1.GameTelemetryService",
+        {"TelemetryStream": grpc.unary_stream_rpc_method_handler(
+            handler, request_deserializer=None, response_serializer=None)},
+    ),))
+    port = srv.add_insecure_port(f"127.0.0.1:{port}")
+    srv.start()
+    return srv, port
+
+
+def fake_server(frames):
+    return start_fake_on(0, frames)
+
+
+def free_port():
+    s = socket.socket()
+    s.bind(("127.0.0.1", 0))
+    port = s.getsockname()[1]
+    s.close()
+    return port
+
+
+def test_frames_yields_raw_bytes():
+    srv, port = fake_server([b"\x01\x02", b"", b"\xff" * 300])
+    got = [b for _, b in itertools.islice(stream.frames(port=port, retry_s=0.05), 3)]
+    assert got == [b"\x01\x02", b"", b"\xff" * 300]
+    srv.stop(0)
+
+
+def test_frames_waits_for_server():
+    port = free_port()
+    servers = []
+    threading.Timer(0.3, lambda: servers.append(start_fake_on(port, [b"hi"])[0])).start()
+    t, b = next(stream.frames(port=port, retry_s=0.05))
+    assert b == b"hi" and t > 0
+    servers[0].stop(0)
+
+
+def test_log_roundtrip(tmp_path):
+    p = tmp_path / "x.jsonl"
+    data = [(1, b"\x00a"), (2, b"")]
+    log.write(p, data)
+    assert list(log.read(p)) == data
+
+
+def test_read_skips_truncated_line(tmp_path):
+    p = tmp_path / "x.jsonl"
+    log.write(p, [(1, b"ok")])
+    with p.open("a") as f:
+        f.write('{"t": 2, "b": "AA')
+    assert list(log.read(p)) == [(1, b"ok")]
