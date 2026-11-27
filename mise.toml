@@ -1,2 +1,6 @@
 [tasks]
 test = ".venv/bin/pytest -q"
+
+[tasks.dash]
+description = "Live dashboard; extra args are passed on (e.g. --replay LOG, --port P)"
+run = '.venv/bin/starlemetry dash --exe "${SC_EXE:?set SC_EXE to .../StarCitizen/PTU/Bin64/StarCitizen.exe}"'

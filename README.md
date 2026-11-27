@@ -28,6 +28,8 @@ starlemetry schema EXE -o FILE.protoset                # extract the schema from
 starlemetry dash (--exe EXE | --protoset FILE) [--host H --port P | --replay LOG]   # live text-UI tree of every field
 ```
 
+Shortcut: `SC_EXE=.../PTU/Bin64/StarCitizen.exe mise run dash` (extra args pass through, e.g. `mise run dash --replay LOG`).
+
 `dash` lays out sub-trees side by side, so a wide terminal shows everything; a small terminal still clips.
 
 ## Development
