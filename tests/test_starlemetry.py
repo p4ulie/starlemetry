@@ -4,8 +4,10 @@ import threading
 from concurrent.futures import ThreadPoolExecutor
 
 import grpc
+import pytest
+from google.protobuf import descriptor_pb2
 
-from starlemetry import log, stream
+from starlemetry import cli, log, schema, stream
 
 
 def start_fake_on(port, frames):
@@ -64,3 +66,39 @@ def test_read_skips_truncated_line(tmp_path):
     with p.open("a") as f:
         f.write('{"t": 2, "b": "AA')
     assert list(log.read(p)) == [(1, b"ok")]
+
+
+def fake_fdp():
+    P = ".sc.game.telemetry.v1."
+    fdp = descriptor_pb2.FileDescriptorProto(
+        name="sc/game/telemetry/v1/api.proto", package="sc.game.telemetry.v1", syntax="proto3")
+    F = descriptor_pb2.FieldDescriptorProto
+
+    def msg(name, field, num, **kw):
+        m = fdp.message_type.add(name=name)
+        m.field.add(name=field, number=num, label=F.LABEL_OPTIONAL, **kw)
+
+    msg("ActorVitals", "health", 1, type=F.TYPE_FLOAT)
+    msg("ActorFrame", "vitals", 1, type=F.TYPE_MESSAGE, type_name=P + "ActorVitals")
+    msg("TelemetryStreamResponse", "actor", 6, type=F.TYPE_MESSAGE, type_name=P + "ActorFrame")
+    return fdp
+
+
+def test_extract_finds_planted_descriptor(tmp_path):
+    exe = tmp_path / "StarCitizen.exe"
+    exe.write_bytes(b"MZ\x00junk" * 50 + fake_fdp().SerializeToString() + b"\xff\xff\xffjunk")
+    cls = schema.response_class(schema.extract(exe))
+    msg = cls(); msg.actor.vitals.health = 0.5
+    assert cls.FromString(msg.SerializeToString()).actor.vitals.health == 0.5
+
+
+def test_extract_without_service_raises(tmp_path):
+    exe = tmp_path / "StarCitizen.exe"; exe.write_bytes(b"MZ" + b"\x00" * 1000)
+    with pytest.raises(schema.SchemaError): schema.extract(exe)
+
+
+def test_protoset_roundtrip(tmp_path):
+    exe = tmp_path / "StarCitizen.exe"; exe.write_bytes(b"xx" + fake_fdp().SerializeToString())
+    out = tmp_path / "t.protoset"
+    cli.main(["schema", str(exe), "-o", str(out)])
+    assert schema.response_class(schema.load(out)).DESCRIPTOR.full_name == "sc.game.telemetry.v1.TelemetryStreamResponse"
