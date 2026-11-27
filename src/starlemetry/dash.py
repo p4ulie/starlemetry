@@ -1,7 +1,7 @@
 import time
 from collections.abc import Iterable
 
-from google.protobuf.json_format import MessageToDict
+from google.protobuf.json_format import Error as JsonError, MessageToDict
 from google.protobuf.message import DecodeError, Message
 from rich.live import Live
 from rich.tree import Tree
@@ -28,7 +28,7 @@ def render(cls: type[Message], t: int, raw: bytes) -> Tree:
     try:
         d = MessageToDict(cls.FromString(raw), preserving_proto_field_name=True,
                           always_print_fields_with_no_presence=True)
-    except DecodeError as e:
+    except (DecodeError, JsonError, ValueError) as e:  # JsonError: e.g. out-of-range Timestamp
         tree.add(f"decode error: {e}")
         return tree
     _add(tree, d)

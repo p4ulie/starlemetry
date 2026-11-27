@@ -163,3 +163,17 @@ def test_dash_bad_schema_exits_cleanly(tmp_path):
     bad = tmp_path / "bad.protoset"; bad.write_bytes(b"\xff\xff")
     with pytest.raises(SystemExit) as e: cli.main(["dash", "--protoset", str(bad)])
     assert str(e.value).startswith("starlemetry:")
+
+
+def test_render_invalid_timestamp_is_error_node(tmp_path):
+    from google.protobuf import timestamp_pb2
+    exe = tmp_path / "e.exe"
+    f = descriptor_pb2.FileDescriptorProto(name="sc/game/telemetry/v1/api.proto", package="sc.game.telemetry.v1", syntax="proto3")
+    f.dependency.append("google/protobuf/timestamp.proto")
+    f.message_type.add(name="TelemetryStreamResponse").field.add(
+        name="at", number=1, label=1, type=11, type_name=".google.protobuf.Timestamp")
+    exe.write_bytes(b"x" + f.SerializeToString())
+    cls = schema.response_class(schema.extract(exe))
+    ts = timestamp_pb2.Timestamp(seconds=10**12).SerializeToString()
+    raw = b"\x0a" + bytes([len(ts)]) + ts   # field 1 = valid on the wire, invalid as a Timestamp
+    assert "decode error" in tree_text(dash.render(cls, 0, raw))
