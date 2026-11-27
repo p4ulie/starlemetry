@@ -3,13 +3,15 @@ import socket
 import subprocess
 import sys
 import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
 
 import grpc
 import pytest
+import rich.console
 from google.protobuf import descriptor_pb2
 
-from starlemetry import cli, log, schema, stream
+from starlemetry import cli, dash, log, schema, stream
 
 
 def start_fake_on(port, frames):
@@ -122,3 +124,42 @@ x = cls(); x.at.seconds = 7
 assert cls.FromString(x.SerializeToString()).at.seconds == 7
 """
     subprocess.run([sys.executable, "-I", "-c", code, str(tmp_path / "e.exe")], check=True)
+
+
+def _cls(tmp_path):
+    exe = tmp_path / "e.exe"; exe.write_bytes(b"x" + fake_fdp().SerializeToString())
+    return schema.response_class(schema.extract(exe))
+
+
+def tree_text(tree):
+    c = rich.console.Console(record=True, width=120); c.print(tree); return c.export_text()
+
+
+def test_render_shows_fields(tmp_path):
+    cls = _cls(tmp_path); m = cls(); m.actor.vitals.health = 0.75
+    out = tree_text(dash.render(cls, time.time_ns(), m.SerializeToString()))
+    assert "actor" in out and "vitals" in out and "health: 0.75" in out
+
+
+def test_render_ignores_unknown_fields(tmp_path):
+    cls = _cls(tmp_path); m = cls(); m.actor.vitals.health = 1.0
+    raw = m.SerializeToString() + b"\xf8\x06\x01"   # field 111 varint 1, unknown to schema
+    assert "health: 1.0" in tree_text(dash.render(cls, 0, raw))
+
+
+def test_render_bad_frame_is_error_node(tmp_path):
+    assert "decode error" in tree_text(dash.render(_cls(tmp_path), 0, b"\xff\xff\xff"))
+
+
+def test_dash_replay_cli(tmp_path, capsys):
+    exe = tmp_path / "e.exe"; exe.write_bytes(b"x" + fake_fdp().SerializeToString())
+    m = _cls(tmp_path)(); m.actor.vitals.health = 0.25
+    lg = tmp_path / "l.jsonl"; log.write(lg, [(1, m.SerializeToString())])
+    cli.main(["dash", "--exe", str(exe), "--replay", str(lg)])
+    assert "health: 0.25" in capsys.readouterr().out
+
+
+def test_dash_bad_schema_exits_cleanly(tmp_path):
+    bad = tmp_path / "bad.protoset"; bad.write_bytes(b"\xff\xff")
+    with pytest.raises(SystemExit) as e: cli.main(["dash", "--protoset", str(bad)])
+    assert str(e.value).startswith("starlemetry:")

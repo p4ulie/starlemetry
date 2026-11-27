@@ -18,9 +18,9 @@ If the game runs on another machine, also add `grpc-client-server-external 1`.
 
 ```
 starlemetry record [--host H] [--port P] [--out DIR]   # raw frames -> starlemetry-YYYYmmdd-HHMMSS.jsonl
+starlemetry schema EXE -o FILE.protoset                # extract the schema from StarCitizen.exe
+starlemetry dash (--exe EXE | --protoset FILE) [--host H --port P | --replay LOG]   # live text-UI tree of every field
 ```
-
-Two more commands (schema extraction, dashboard) arrive in later tasks.
 
 ## Development
 
