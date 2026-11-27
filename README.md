@@ -12,11 +12,11 @@ uv venv && uv pip install -e .    # or: pipx install .   (Python >= 3.11)
 
 ## Enable telemetry
 
-The feed exists in the PTU only, is off by default, and CIG has toggled it between builds. Enable it with the cvar `server-game-telemetry-enabled 1`, either in `StarCitizen/PTU/user.cfg` or typed in the in-game console. If you changed `grpc-client-server-port`, pass `--port` (default 2942).
+The feed exists in the PTU only, is off by default, and CIG has toggled it between builds. Enable it with the line `server.game.telemetry.enabled=1` in `StarCitizen/PTU/user.cfg` (dotted form; the dashed `server-game-telemetry-enabled 1` is ignored there), then restart the game. `Game.log` should show `Local services server is running on 127.0.0.1:2942` once your character spawns. If you changed `grpc.client.server.port`, pass `--port` (default 2942).
 
-If the game runs on another machine, also set `grpc-client-server-external 1`.
+If the game runs on another machine, also set `grpc.client.server.external=1`.
 
-> **Security:** `grpc-client-server-external 1` binds 0.0.0.0 with no authentication. Anyone on the LAN can read your telemetry and trigger allowlisted game actions. Use it only on a trusted network and turn it off when done.
+> **Security:** `grpc.client.server.external=1` binds 0.0.0.0 with no authentication. Anyone on the LAN can read your telemetry and trigger allowlisted game actions. Use it only on a trusted network and turn it off when done.
 
 `record` needs no schema. `dash` does: point `--exe` at `StarCitizen/PTU/Bin64/StarCitizen.exe`, or extract once with `starlemetry schema` and pass `--protoset`. A protoset must match the game build; re-extract after every patch.
 
