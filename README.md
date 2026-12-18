@@ -14,6 +14,8 @@ uv venv && uv pip install -e .    # or: pipx install .   (Python >= 3.11)
 
 The feed exists in the PTU only, is off by default, and CIG has toggled it between builds. Enable it with the line `server.game.telemetry.enabled=1` in `StarCitizen/PTU/user.cfg` (dotted form; the dashed `server-game-telemetry-enabled 1` is ignored there), then restart the game. `Game.log` should show `Local services server is running on 127.0.0.1:2942` once your character spawns. If you changed `grpc.client.server.port`, pass `--port` (default 2942).
 
+Newer PTU builds require a passphrase: the game generates one and saves it in `PTU/user/client/0/Profiles/default/attributes.xml` (also shown in the game's options). starlemetry reads it from there via `--exe` or `$SC_EXE` and re-reads it after every reconnect, so a regenerated passphrase is picked up. Otherwise pass `--passphrase` or set `STARLEMETRY_PASSPHRASE`.
+
 If the game runs on another machine, also set `grpc.client.server.external=1`.
 
 > **Security:** `grpc.client.server.external=1` binds 0.0.0.0 with no authentication. Anyone on the LAN can read your telemetry and trigger allowlisted game actions. Use it only on a trusted network and turn it off when done.
@@ -23,9 +25,9 @@ If the game runs on another machine, also set `grpc.client.server.external=1`.
 ## Commands
 
 ```
-starlemetry record [--host H] [--port P] [--out DIR]   # raw frames -> starlemetry-YYYYmmdd-HHMMSS.jsonl
+starlemetry record [--host H] [--port P] [--out DIR] [--exe EXE | --passphrase P]   # raw frames -> starlemetry-YYYYmmdd-HHMMSS.jsonl
 starlemetry schema EXE -o FILE.protoset                # extract the schema from StarCitizen.exe
-starlemetry dash (--exe EXE | --protoset FILE) [--host H --port P | --replay LOG]   # live text-UI tree of every field
+starlemetry dash (--exe EXE | --protoset FILE) [--host H --port P | --replay LOG] [--passphrase P]   # live text-UI tree of every field
 ```
 
 Shortcut: `SC_EXE=.../PTU/Bin64/StarCitizen.exe mise run dash` (extra args pass through, e.g. `mise run dash --replay LOG`).

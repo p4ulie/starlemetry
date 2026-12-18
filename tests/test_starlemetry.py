@@ -223,6 +223,33 @@ def test_render_columns_side_by_side(tmp_path):
 
 
 def test_record_creates_out_dir(tmp_path, monkeypatch):
-    monkeypatch.setattr(stream, "frames", lambda *a: iter([]))
+    monkeypatch.setattr(stream, "frames", lambda *a, **k: iter([]))
     cli.main(["record", "--out", str(tmp_path / "x" / "y")])
     assert (tmp_path / "x" / "y").is_dir()
+
+
+def test_frames_sends_saved_passphrase(tmp_path):
+    exe = tmp_path / "Bin64/StarCitizen.exe"
+    prof = tmp_path / "user/client/0/Profiles/default/attributes.xml"
+    prof.parent.mkdir(parents=True)
+    prof.write_text('<Attributes><Attr name="GameTelemetryPassphrase" value="a-b-c"/></Attributes>')
+    assert stream.saved_passphrase(exe) == "a-b-c"
+    assert stream.saved_passphrase(tmp_path / "nope/Bin64/x.exe") is None
+
+    def handler(request, context):
+        if ("authorization", "Bearer a-b-c") not in context.invocation_metadata():
+            context.abort(grpc.StatusCode.UNAUTHENTICATED, "no")
+        yield b"ok"
+
+    srv = grpc.server(ThreadPoolExecutor(2))
+    srv.add_generic_rpc_handlers((grpc.method_handlers_generic_handler(
+        "sc.game.telemetry.v1.GameTelemetryService",
+        {"TelemetryStream": grpc.unary_stream_rpc_method_handler(
+            handler, request_deserializer=None, response_serializer=None)},
+    ),))
+    port = srv.add_insecure_port("127.0.0.1:0")
+    srv.start()
+    keys = iter([None, "a-b-c"])  # first attempt unauthenticated, retry reads the passphrase
+    _, b = next(stream.frames(port=port, retry_s=0.05, passphrase=lambda: next(keys)))
+    assert b == b"ok"
+    srv.stop(0)
