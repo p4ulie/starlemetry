@@ -341,3 +341,47 @@ def test_web_events_heartbeat_without_frames(tmp_path):
     with urllib.request.urlopen(f"http://127.0.0.1:{srv.server_address[1]}/events", timeout=3) as r:
         assert r.readline() == b": ping\n"
     srv.shutdown()
+
+
+def test_candidates_order():
+    got = [str(p) for p in cli.candidates({"SC_EXE": "X"}, ["C:", "D:"])]
+    ptu = r"C:\Program Files\Roberts Space Industries\StarCitizen\PTU\Bin64\StarCitizen.exe"
+    live = r"C:\Program Files\Roberts Space Industries\StarCitizen\LIVE\Bin64\StarCitizen.exe"
+    assert got[0] == "X"
+    assert got.index(ptu) < got.index(live)
+    c = [i for i, s in enumerate(got) if s.startswith("C:")]
+    d = [i for i, s in enumerate(got) if s.startswith("D:")]
+    assert c and d and max(c) < min(d)
+
+
+def test_find_exe_picks_first_existing(tmp_path):
+    a, b = tmp_path / "a.exe", tmp_path / "b.exe"
+    b.write_bytes(b"x")
+    found, tried = cli.find_exe({"SC_EXE": str(a)}, [])
+    assert found is None and tried == [a]  # a missing SC_EXE is reported, not accepted
+    exe = cli.find_exe({"SC_EXE": str(b)}, [])[0]
+    assert exe == b
+
+
+def test_noarg_not_found_exits(monkeypatch, capsys):
+    monkeypatch.delenv("SC_EXE", raising=False)
+    monkeypatch.setattr(cli, "_drives", lambda: [])
+    with pytest.raises(SystemExit) as e:
+        cli.main([])
+    assert e.value.code == 2
+    assert "--exe" in capsys.readouterr().err
+
+
+def test_noarg_found_starts_web(tmp_path, monkeypatch):
+    exe = tmp_path / "StarCitizen.exe"; exe.write_bytes(b"x")
+    cls = _cls(tmp_path)
+    served, opened = [], []
+    monkeypatch.setattr(cli, "find_exe", lambda *a, **k: (exe, [exe]))
+    monkeypatch.setattr(schema, "load", lambda p: None)
+    monkeypatch.setattr(schema, "response_class", lambda s: cls)
+    monkeypatch.setattr(web, "serve", lambda c, src, bind, port, replay=False: served.append((bind, port)))
+    monkeypatch.setattr(cli.webbrowser, "open", opened.append)
+    monkeypatch.setattr(cli.threading, "Timer", lambda s, fn: type("T", (), {"start": staticmethod(fn)}))
+    cli.main([])
+    assert served == [("127.0.0.1", 2943)]
+    assert opened == ["http://127.0.0.1:2943/"]

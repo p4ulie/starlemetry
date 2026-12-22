@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.0 — 2026-12-22
+
+- Run `starlemetry` with no arguments: it finds `StarCitizen.exe` (`$SC_EXE`, then the usual install folders on every drive, PTU before LIVE), starts the web dashboard and opens your browser. Not found: it lists the paths it tried and exits with code 2.
+- A one-file Windows `starlemetry.exe`, built by GitHub Actions and attached to tagged releases.
+
 ## 0.2.1 — 2026-12-22
 
 - The web page carries the unofficial-fan-project disclaimer in its footer.

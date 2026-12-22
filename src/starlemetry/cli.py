@@ -1,12 +1,52 @@
 import argparse
 import os
+import string
 import sys
+import threading
 import time
+import webbrowser
+from collections.abc import Iterable, Mapping
 from pathlib import Path
 
 from google.protobuf.message import Error as ProtoError
 
 from . import dash, log, schema, stream, web
+
+
+_REL = r"Roberts Space Industries\StarCitizen\{}\Bin64\StarCitizen.exe"
+
+
+def _drives() -> list[str]:
+    return [f"{c}:" for c in string.ascii_uppercase[2:]] if os.name == "nt" else []
+
+
+def candidates(env: Mapping[str, str], drives: Iterable[str]) -> list[Path]:
+    """Where StarCitizen.exe may live: $SC_EXE, then per drive PTU before LIVE (the feed is PTU only)."""
+    out = [Path(env["SC_EXE"])] if env.get("SC_EXE") else []
+    for d in drives:
+        for ch in ("PTU", "LIVE"):
+            out += [Path(f"{d}\\Program Files\\{_REL.format(ch)}"), Path(f"{d}\\{_REL.format(ch)}")]
+    return out
+
+
+def find_exe(env: Mapping[str, str] = os.environ, drives: Iterable[str] | None = None):
+    tried = candidates(env, _drives() if drives is None else drives)
+    return next((p for p in tried if p.is_file()), None), tried
+
+
+def _double_click(p) -> argparse.Namespace:
+    exe, tried = find_exe()
+    if exe is None:
+        print("starlemetry: StarCitizen.exe not found. Looked in:", *map(str, tried), sep="\n  ", file=sys.stderr)
+        print("Run it again with:  starlemetry web --exe <path to StarCitizen.exe>", file=sys.stderr)
+        if sys.stdin.isatty():
+            input("Press Enter to close...")
+        sys.exit(2)
+    url = "http://127.0.0.1:2943/"
+    print(f"Using {exe}\nOpen {url}  (Ctrl+C to stop)")
+    # ponytail: fixed 1s delay instead of waiting for the bind
+    threading.Timer(1.0, lambda: webbrowser.open(url)).start()
+    return p.parse_args(["web", "--exe", str(exe)])
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -40,7 +80,8 @@ def main(argv: list[str] | None = None) -> None:
     w.add_argument("--web-port", type=int, default=2943)
     for sp in (r, d, w):
         sp.add_argument("--passphrase", help="telemetry passphrase (default: $STARLEMETRY_PASSPHRASE, else read from the game profile)")
-    args = p.parse_args(argv)
+    argv = sys.argv[1:] if argv is None else argv
+    args = p.parse_args(argv) if argv else _double_click(p)
     try:
         _run(args, p)
     except KeyboardInterrupt:
