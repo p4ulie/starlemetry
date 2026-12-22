@@ -1,1 +1,195 @@
-<!doctype html><html><title>starlemetry</title></html>
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>starlemetry</title>
+<style>
+  :root { --bg:#0b0e14; --card:#151a24; --fg:#e6e9ef; --dim:#7d8799; --ok:#3ecf8e; --warn:#f5a524; --bad:#f31260; --acc:#4da3ff; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:16px/1.3 system-ui,sans-serif; }
+  nav { display:flex; position:sticky; top:0; background:var(--bg); border-bottom:1px solid #222a38; z-index:2; }
+  nav button { flex:1; padding:14px 0; background:none; border:0; color:var(--dim); font:inherit; font-size:14px; }
+  nav button.on { color:var(--fg); box-shadow:inset 0 -3px var(--acc); }
+  #stale { display:none; background:var(--bad); color:#fff; text-align:center; padding:6px; font-weight:600; }
+  main { padding:10px; max-width:640px; margin:0 auto; }
+  .card { background:var(--card); border-radius:12px; padding:12px 14px; margin-bottom:10px; }
+  .row { display:flex; justify-content:space-between; align-items:baseline; gap:8px; padding:3px 0; }
+  .k { color:var(--dim); font-size:13px; text-transform:uppercase; letter-spacing:.04em; }
+  .v { font-variant-numeric:tabular-nums; }
+  .big { font-size:38px; white-space:nowrap; font-weight:700; line-height:1.05; font-variant-numeric:tabular-nums; }
+  .big small { font-size:16px; color:var(--dim); font-weight:400; }
+  .pair { display:flex; gap:10px; } .pair > div { flex:1; }
+  .title { font-size:22px; font-weight:600; } .sub { color:var(--dim); }
+  .bar { margin:6px 0; } .bar .row { padding:0; }
+  .track { height:14px; background:#0b0e14; border-radius:7px; overflow:hidden; }
+  .fill { height:100%; background:var(--ok); } .fill.warn { background:var(--warn); } .fill.bad { background:var(--bad); }
+  .chips { display:flex; flex-wrap:wrap; gap:6px; }
+  .chip { flex:1 0 17%; text-align:center; padding:8px 0; border-radius:8px; font-weight:700; font-size:14px; background:#222a38; color:var(--dim); }
+  .chip.nominal { background:#12382a; color:var(--ok); } .chip.minor { background:#4a3407; color:var(--warn); }
+  .chip.major { background:#4d0f25; color:#ff6b97; }
+  .chip.flash { animation:blink 1s steps(2,start) infinite; }
+  @keyframes blink { 50% { opacity:.35; } }
+  .badge { display:inline-block; padding:2px 8px; border-radius:6px; font-size:13px; background:#12382a; color:var(--ok); }
+  .badge.bad { background:#4d0f25; color:#ff6b97; }
+  pre { margin:0; font-size:12px; white-space:pre-wrap; word-break:break-all; }
+</style>
+</head>
+<body>
+<nav id="nav"></nav>
+<div id="stale">No data</div>
+<main id="main"><div class="card sub">Waiting for the first frame…</div></main>
+<script>
+"use strict";
+const TABS = ["Auto", "Player", "Vehicle", "Combat", "Game", "Raw"];
+let last = null;       // newest SSE event
+let lastAt = 0;        // when it arrived (ms, local clock: server and phone clocks may differ)
+
+// get(obj, "a.b.c") -> undefined on any missing step; "0" indexes arrays too.
+const get = (o, p) => p.split(".").reduce((x, k) => (x == null ? undefined : x[k]), o);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const has = v => v !== undefined && v !== null && v !== "";
+// ponytail: int64 arrive as JSON strings, so everything numeric goes through Number().
+const num = v => (has(v) && isFinite(Number(v)) ? Number(v) : undefined);
+function fmt(v, digits = 0, unit = "") {
+  if (v === undefined || v === null || v === "") return "—";
+  if (typeof v === "boolean") return v ? "Yes" : "No";
+  const x = Number(v);
+  if (isFinite(x)) return x.toLocaleString(undefined, {minimumFractionDigits: digits, maximumFractionDigits: digits}) + unit;
+  return typeof v === "string" ? esc(v) : "—";
+}
+// Enum prettifier: known type prefixes first; ponytail: an enum type we have never seen
+// falls back to dropping the first two words, wrong for long type names but never blank.
+const PREFIXES = ["ACTOR_LOCOMOTION_STATE_","ACTOR_CREW_ROLE_","ACTOR_OPERATOR_MODE_","ANNUNCIATOR_STATE_",
+  "VEHICLE_COMPONENT_DEPLOYMENT_STATE_","VEHICLE_MASTER_MODE_","VEHICLE_TYPE_","QUANTUM_TRAVEL_STATE_",
+  "GAME_STATE_","GAME_EVENT_TYPE_","COUNTERMEASURE_TYPE_","DOOR_OPEN_STATE_","DOOR_LOCK_STATE_"];
+function enumName(s) {
+  if (!has(s)) return "—";
+  s = String(s);
+  const p = PREFIXES.find(p => s.startsWith(p));
+  if (p) s = s.slice(p.length);
+  else if (/^[A-Z0-9]+(_[A-Z0-9]+)+$/.test(s)) s = s.split("_").slice(2).join("_") || s; // unseen enum: drop a 2-word type prefix
+  s = s.toLowerCase().replace(/_/g, " ");
+  return esc(s.charAt(0).toUpperCase() + s.slice(1));
+}
+const clsOf = pct => (pct < 15 ? "bad" : pct < 30 ? "warn" : "");
+// Bar from a Gauge {current,max}, or a bare number. A bare number is a 0-1 ratio; > 1 is
+// taken as a percent (the schema carries no max for fuel/health/shields, so tolerate both).
+function bar(label, v) {
+  let pct;
+  if (v && typeof v === "object") {
+    const c = num(v.current), m = num(v.max);
+    if (c !== undefined && m) pct = (c / m) * 100;
+  } else {
+    const x = num(v);
+    if (x !== undefined) pct = x > 1 ? x : x * 100;
+  }
+  if (pct === undefined) return `<div class="bar"><div class="row"><span class="k">${label}</span><span class="v">—</span></div><div class="track"></div></div>`;
+  pct = Math.max(0, Math.min(100, pct));
+  return `<div class="bar"><div class="row"><span class="k">${label}</span><span class="v">${Math.round(pct)}%</span></div>` +
+    `<div class="track"><div class="fill ${clsOf(pct)}" style="width:${pct}%"></div></div></div>`;
+}
+const row = (k, v) => `<div class="row"><span class="k">${k}</span><span class="v">${v}</span></div>`;
+const card = h => `<div class="card">${h}</div>`;
+const big = (k, v, unit) => `<div><div class="k">${k}</div><div class="big">${v}${unit ? ` <small>${unit}</small>` : ""}</div></div>`;
+// distance in m -> m / km
+const dist = m => { const x = num(m); return x === undefined ? "—" : x >= 1000 ? fmt(x / 1000, 1, " km") : fmt(x, 0, " m"); };
+const secs = s => { const x = num(s); return x === undefined ? "—" : x >= 60 ? `${Math.floor(x / 60)}m ${Math.round(x % 60)}s` : `${Math.round(x)}s`; };
+
+const ANN = ["pwr","wpn","thr","shld","cool","qdrv","radr","prox","hit","misl"];
+function annClass(s) {
+  s = String(s || "");
+  const flash = s.includes("FLASHING") ? " flash" : "";
+  if (s.endsWith("NOMINAL")) return "nominal";
+  if (s.includes("MINOR")) return "minor" + flash;
+  if (s.includes("MAJOR")) return "major" + flash;
+  return ""; // off / unspecified / unknown
+}
+
+const pages = {
+  Vehicle(f) {
+    const s = get(f, "vehicle.state"), i = p => get(s, "flight.instruments." + p);
+    const q = get(s, "quantum_travel"), qs = get(q, "state");
+    const qidle = !qs || /_(UNSPECIFIED|OFF|IDLE)$/.test(qs);
+    return card(`<div class="title">${fmt(get(s, "name"))}</div><div class="sub">${fmt(get(s, "manufacturer"))}</div>`) +
+      card(`<div class="pair">${big("Speed", fmt(i("speed"), 0), "m/s")}${big("Altitude", fmt(i("altitude"), 0), "m")}</div>` +
+        row("Radar alt", fmt(i("radar_altitude"), 0, " m")) + row("Vertical speed", fmt(i("vertical_speed_indicator"), 1, " m/s")) +
+        row("Heading", fmt(i("heading"), 0, "°"))) +
+      card(bar("Hydrogen", i("hydrogen_fuel")) + bar("Quantum fuel", i("quantum_fuel")) + bar("Hull", get(s, "health")) + bar("Shields", get(s, "shields.level"))) +
+      card(`<div class="chips">${ANN.map(a => `<div class="chip ${annClass(get(s, "annunciators." + a))}">${a.toUpperCase()}</div>`).join("")}</div>`) +
+      (qidle ? "" : card(row("Quantum", enumName(qs)) + bar("Spool", get(q, "spool_ratio")) +
+        row("To", fmt(get(q, "destination.display_name"))) + row("ETA", secs(get(q, "eta_seconds"))) + row("Remaining", dist(get(q, "remaining_distance_m"))))) +
+      card(row("Gear", enumName(get(s, "flight.state.gear"))) + row("Landed", fmt(get(s, "flight.state.is_landed"))) +
+        row("Master mode", enumName(get(s, "master_mode.mode"))));
+  },
+  Player(f) {
+    const a = get(f, "actor"), v = p => get(a, "vitals." + p);
+    const hier = (get(a, "state.location.hierarchy") || []).map(h => get(h, "display_name")).filter(has).map(esc).join(" › ") || "—";
+    const arm = get(a, "state.location.armistice_zone");
+    const crime = num(get(a, "state.crime_stat"));
+    const c = get(a, "state.tracked_contract.details"), done = get(c, "objectives_completed"), tot = get(c, "objectives_total");
+    return card(`<div class="title">${fmt(get(a, "state.player_name"))}</div><div class="sub">${enumName(get(a, "state.locomotion"))}</div>`) +
+      card(bar("Health", v("health")) + bar("Oxygen", v("oxygen")) + bar("Hunger", v("hunger")) + bar("Thirst", v("thirst")) +
+        row("Body temp", fmt(get(v("body_temperature"), "current"), 1, " °C")) + row("Heart rate", fmt(v("heart_rate"), 0, " bpm"))) +
+      card(`<div>${hier}</div>` +
+        `<div style="margin-top:6px">${arm === true ? '<span class="badge">Armistice</span> ' : ""}<span class="sub">${fmt(get(a, "state.location.jurisdiction.display_name"))}</span></div>`) +
+      card(row("CrimeStat", crime === undefined ? "—" : `<span class="${crime > 0 ? "badge bad" : ""}">${crime}</span>`) +
+        row("aUEC", fmt(get(a, "state.uec_balance")))) +
+      card(has(get(c, "title"))
+        ? `<div class="k">Contract</div><div class="title">${fmt(get(c, "title"))}</div><div>${fmt(get(c, "current_objective.text"))}</div>` +
+          `<div class="sub">${fmt(done)} / ${fmt(tot)} objectives</div>`
+        : `<div class="k">Contract</div><div class="sub">—</div>`);
+  },
+  Combat(f) {
+    const ws = get(f, "weapons.weapons") || [], cm = get(f, "weapons.countermeasures") || [];
+    return card(row("Preset", fmt(get(f, "weapons.preset_name")))) +
+      card(ws.length ? ws.map(w => `<div class="row"><span>${fmt(get(w, "name"))}</span><span>` +
+        `<span class="badge ${get(w, "is_powered") ? "" : "bad"}">${get(w, "is_powered") ? "Powered" : "Off"}</span> ` +
+        `<span class="badge ${get(w, "ready_to_fire") ? "" : "bad"}">${get(w, "ready_to_fire") ? "Ready" : "Not ready"}</span></span></div>`).join("")
+        : `<span class="sub">No weapons —</span>`) +
+      card(cm.length ? cm.map(c => row(enumName(get(c, "type")), fmt(get(c, "amount")))).join("") : `<span class="sub">No countermeasures —</span>`);
+  },
+  Game(f) {
+    const d = p => get(f, "game.debug." + p);
+    return card(big("FPS", fmt(d("fps"), 0))) +
+      card(row("Frame", fmt(d("frame_time_ms"), 1, " ms")) + row("Main thread", fmt(d("main_thread_ms"), 1, " ms")) +
+        row("Render thread", fmt(d("render_thread_ms"), 1, " ms")) + row("GPU", fmt(d("gpu_ms"), 1, " ms"))) +
+      card(row("VRAM", `${fmt(d("vram.used_mb"))} / ${fmt(d("vram.budget_mb"))} MB`)) +
+      card(row("Ping", fmt(d("network.ping_ms"), 0, " ms")) + row("Packet loss", fmt(d("network.packet_loss_percent"), 1, " %")) +
+        row("Server FPS", fmt(d("server.fps"), 0)) + row("Shard", fmt(d("shard_name")))) +
+      card(row("State", enumName(get(f, "game.state"))) + row("Mode", fmt(get(f, "game.game_mode"))));
+  },
+  Raw(f) { return card(`<pre>${esc(JSON.stringify(f, null, 2))}</pre>`); },
+};
+
+// Auto: the vehicle block always exists (defaults are printed), so only a named vehicle counts.
+const autoTab = f => (has(get(f, "vehicle.state.name")) ? "Vehicle" : "Player");
+// Hash (#vehicle) wins over localStorage: handy for bookmarks and screenshots.
+function chosen() {
+  const h = location.hash.slice(1).toLowerCase();
+  const t = TABS.find(t => t.toLowerCase() === h) || localStorage.getItem("tab");
+  return TABS.includes(t) ? t : "Auto";
+}
+function pick(t) { history.replaceState(null, "", location.pathname); localStorage.setItem("tab", t); render(); }
+
+function render() {
+  const sel = chosen();
+  document.getElementById("nav").innerHTML = TABS.map(t => `<button class="${t === sel ? "on" : ""}" onclick="pick('${t}')">${t}</button>`).join("");
+  const main = document.getElementById("main");
+  if (!last) return;
+  if (last.error) { main.innerHTML = card(`<div class="k">Decode error</div><div>${esc(last.error)}</div>`); return; }
+  const f = last.frame || {}, tab = sel === "Auto" ? autoTab(f) : sel;
+  try { main.innerHTML = pages[tab](f); }
+  catch (e) { main.innerHTML = card(`<div class="k">Render error</div><div>${esc(e)}</div>`); } // never a blank page
+}
+
+const es = new EventSource("events"); // relative: works behind a path prefix
+es.onmessage = e => { try { last = JSON.parse(e.data); lastAt = Date.now(); render(); } catch (_) {} };
+setInterval(() => {
+  document.getElementById("stale").style.display = Date.now() - lastAt > 3000 ? "block" : "none";
+}, 500);
+window.addEventListener("hashchange", render);
+render();
+</script>
+</body>
+</html>

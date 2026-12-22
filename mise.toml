@@ -4,3 +4,7 @@ test = ".venv/bin/pytest -q"
 [tasks.dash]
 description = "Live dashboard; extra args are passed on (e.g. --replay LOG, --port P)"
 run = '.venv/bin/starlemetry dash --exe "${SC_EXE:?set SC_EXE to .../StarCitizen/PTU/Bin64/StarCitizen.exe}"'
+
+[tasks.web]
+description = "Web second screen; extra args are passed on (e.g. --replay LOG, --bind 0.0.0.0)"
+run = '.venv/bin/starlemetry web --exe "${SC_EXE:?set SC_EXE to .../StarCitizen/PTU/Bin64/StarCitizen.exe}"'
