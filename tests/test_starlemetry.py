@@ -311,7 +311,7 @@ def test_web_cli_defaults(tmp_path, monkeypatch):
     got = []
     monkeypatch.setattr(web, "serve", lambda cls, src, bind, port, replay=False: got.append((bind, port)))
     cli.main(["web", "--exe", str(exe), "--replay", str(lg)])
-    assert got == [("127.0.0.1", 2943)]
+    assert got == [("0.0.0.0", 2943)]
 
 
 def test_web_cli_missing_replay_exits(tmp_path):
@@ -398,7 +398,7 @@ def test_noarg_found_starts_web(tmp_path, monkeypatch):
     monkeypatch.setattr(web, "serve", serve)
     monkeypatch.setattr(cli.webbrowser, "open", opened.append)
     cli.main([])
-    assert served == [("127.0.0.1", 2943)]
+    assert served == [("0.0.0.0", 2943)]
     assert opened == ["http://127.0.0.1:2943/"]
 
 

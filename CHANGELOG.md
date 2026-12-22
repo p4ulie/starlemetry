@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.1 — 2026-12-22
+
+- `web` (and the double-click start) binds `0.0.0.0` by default, so a phone on the LAN can connect without `--bind`; `--bind 127.0.0.1` keeps it on this PC. The startup line shows a URL a browser can open.
+
 ## 0.3.0 — 2026-12-22
 
 - Run `starlemetry` with no arguments: it finds `StarCitizen.exe` (`$SC_EXE`, then the usual install folders on every drive, PTU before LIVE), starts the web dashboard and opens your browser. Not found: it lists the paths it tried and exits with code 2.

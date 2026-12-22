@@ -108,7 +108,10 @@ def make_server(cls, source: Iterable[tuple[int, bytes]], bind: str, port: int, 
 
 def serve(cls, source, bind: str, port: int, replay: bool = False, on_ready=None) -> None:
     srv = make_server(cls, source, bind, port, replay)
-    print(f"http://{bind}:{srv.server_address[1]}/", flush=True)
+    port = srv.server_address[1]
+    # 0.0.0.0 is not an address a browser can open: name this PC, and say the LAN works too.
+    print(f"http://127.0.0.1:{port}/ (on the LAN: http://<this-pc-ip>:{port}/)" if bind == "0.0.0.0"
+          else f"http://{bind}:{port}/", flush=True)
     if on_ready:
         on_ready()  # bound: the listen backlog accepts connections even before serve_forever
     srv.serve_forever()

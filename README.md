@@ -16,7 +16,7 @@ uv venv && uv pip install -e .    # or: pipx install .   (Python >= 3.11)
 2. Download `starlemetry.exe` from the latest [release](../../releases) and put it anywhere.
 3. Double-click it. Windows may say "Windows protected your PC" because the file is not code-signed: click **More info**, then **Run anyway**.
 4. A black window opens, starlemetry finds Star Citizen on your drives (PTU first, then LIVE), starts the dashboard and opens it in your browser at `http://127.0.0.1:2943/`. Close the window to stop it.
-5. To see it on a phone, run `starlemetry.exe web --exe "<path to StarCitizen.exe>" --bind 0.0.0.0` from a terminal and open `http://<your-pc-ip>:2943/` on the phone. Windows will ask whether to allow it through the firewall: allow it on private networks only.
+5. To see it on a phone, open `http://<your-pc-ip>:2943/` on the phone (same Wi-Fi). The first time, Windows asks whether to allow starlemetry through the firewall: allow it on private networks only.
 
 If it says it cannot find the game, it lists every place it looked. Run it from a terminal with `starlemetry.exe web --exe "D:\Games\StarCitizen\PTU\Bin64\StarCitizen.exe"` instead, or set `SC_EXE` to that path.
 
@@ -38,7 +38,7 @@ If the game runs on another machine, also set `grpc.client.server.external=1`.
 starlemetry record [--host H] [--port P] [--out DIR] [--exe EXE | --passphrase P]   # raw frames -> starlemetry-YYYYmmdd-HHMMSS.jsonl
 starlemetry schema EXE -o FILE.protoset                # extract the schema from StarCitizen.exe
 starlemetry dash (--exe EXE | --protoset FILE) [--host H --port P | --replay LOG] [--passphrase P]   # live text-UI tree of every field
-starlemetry web (--exe EXE | --protoset FILE) [--host H --port P | --replay LOG] [--passphrase P] [--bind ADDR] [--web-port N]   # phone/browser dashboard, http://127.0.0.1:2943/
+starlemetry web (--exe EXE | --protoset FILE) [--host H --port P | --replay LOG] [--passphrase P] [--bind ADDR] [--web-port N]   # phone/browser dashboard on port 2943, all interfaces by default
 ```
 
 Shortcut: `SC_EXE=.../PTU/Bin64/StarCitizen.exe mise run dash` (extra args pass through, e.g. `mise run dash --replay LOG`).
@@ -47,9 +47,9 @@ Shortcut: `SC_EXE=.../PTU/Bin64/StarCitizen.exe mise run dash` (extra args pass 
 
 ## Second screen
 
-`starlemetry web` serves a glanceable page (Auto, Player, Vehicle, Combat, Game, Raw tabs; Auto shows Vehicle when you sit in one, else Player) and pushes every frame to it live. Open `http://127.0.0.1:2943/` on the same machine. Add `#vehicle`, `#player` etc. to the URL to pin a tab. For a phone or tablet on the LAN, add `--bind 0.0.0.0` and open `http://<pc-ip>:2943/`. The server only answers requests addressed to `localhost` or an IP (not other hostnames), which blocks DNS-rebinding from web pages.
+`starlemetry web` serves a glanceable page (Auto, Player, Vehicle, Combat, Game, Raw tabs; Auto shows Vehicle when you sit in one, else Player) and pushes every frame to it live. Open `http://127.0.0.1:2943/` on the same machine. Add `#vehicle`, `#player` etc. to the URL to pin a tab. A phone or tablet on the LAN opens `http://<pc-ip>:2943/` (the port must be open in the PC's firewall). The server only answers requests addressed to `localhost` or an IP (not other hostnames), which blocks DNS-rebinding from web pages.
 
-> **Security:** `--bind 0.0.0.0` has no authentication, like `grpc.client.server.external=1`: anyone on the LAN can read your telemetry. Use it only on a trusted network and stop it when done.
+> **Security:** `web` binds `0.0.0.0` by default (use `--bind 127.0.0.1` for this PC only) and has no authentication, like `grpc.client.server.external=1`: anyone on the LAN can read your telemetry. Use it only on a trusted network and stop it when done.
 
 ## Linux: run as a user service
 
