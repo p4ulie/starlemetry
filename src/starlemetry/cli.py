@@ -38,15 +38,18 @@ def _double_click(p) -> argparse.Namespace:
     exe, tried = find_exe()
     if exe is None:
         print("starlemetry: StarCitizen.exe not found. Looked in:", *map(str, tried), sep="\n  ", file=sys.stderr)
-        print("Run it again with:  starlemetry web --exe <path to StarCitizen.exe>", file=sys.stderr)
+        if os.name == "nt":
+            print('Set SC_EXE to the path of StarCitizen.exe, or run from a terminal:\n  starlemetry.exe web --exe "C:\\...\\StarCitizen.exe"', file=sys.stderr)
+        else:
+            print("Run it again with:  starlemetry web --exe <path to StarCitizen.exe>", file=sys.stderr)
         if sys.stdin.isatty():
             input("Press Enter to close...")
         sys.exit(2)
     url = "http://127.0.0.1:2943/"
     print(f"Using {exe}\nOpen {url}  (Ctrl+C to stop)")
-    # ponytail: fixed 1s delay instead of waiting for the bind
-    threading.Timer(1.0, lambda: webbrowser.open(url)).start()
-    return p.parse_args(["web", "--exe", str(exe)])
+    args = p.parse_args(["web", "--exe", str(exe)])
+    args.open_url = url  # opened by _run once the schema has loaded
+    return args
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -86,6 +89,14 @@ def main(argv: list[str] | None = None) -> None:
         _run(args, p)
     except KeyboardInterrupt:
         sys.exit(0)
+    except SystemExit as e:
+        if getattr(args, "open_url", None) and e.code not in (0, None):  # double-click: keep the window open
+            if isinstance(e.code, str):
+                print(e.code, file=sys.stderr)
+            if sys.stdin.isatty():
+                input("Press Enter to close...")
+            sys.exit(e.code if isinstance(e.code, int) else 1)
+        raise
 
 
 def _run(args, p) -> None:
@@ -109,6 +120,11 @@ def _run(args, p) -> None:
         else:
             source = stream.frames(args.host or "127.0.0.1", args.port or 2942, passphrase=_passphrase(args))
         if args.cmd == "web":
+            if getattr(args, "open_url", None):
+                # ponytail: fixed 0.5s delay instead of waiting for the bind
+                t = threading.Timer(0.5, lambda: webbrowser.open(args.open_url))
+                t.daemon = True
+                t.start()
             try:
                 web.serve(cls, source, args.bind, args.web_port, replay=bool(args.replay))
             except OSError as e:  # port in use, bad address

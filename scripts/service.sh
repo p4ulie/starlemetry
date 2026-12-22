@@ -6,7 +6,7 @@ unit="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/starlemetry-web.service"
 root=$(cd "$(dirname "$0")/.." && pwd)
 
 # systemd quoting: wrap in "", escape \ and ", double %
-q() { printf '"%s"' "$(printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' -e 's/%/%%/g')"; }
+q() { printf '"%s"' "$(printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' -e 's/%/%%/g' -e 's/\$/$$/g')"; }
 
 case "${1:-}" in
 install)
@@ -14,13 +14,19 @@ install)
     echo "set SC_EXE to the path of StarCitizen.exe (.../StarCitizen/PTU/Bin64/StarCitizen.exe)" >&2
     exit 1
   fi
+  bin=${STARLEMETRY_BIN:-$root/.venv/bin/starlemetry}
+  if [ ! -x "$bin" ]; then
+    echo "$bin not found: run \`uv venv && uv pip install -e .\` first" >&2
+    exit 1
+  fi
+  sc=$(realpath "$SC_EXE")
   mkdir -p "$(dirname "$unit")"
   cat > "$unit" <<UNIT
 [Unit]
 Description=starlemetry web second screen
 
 [Service]
-ExecStart=$(q "$root/.venv/bin/starlemetry") $(q web) $(q --exe) $(q "$SC_EXE") $(q --bind) $(q "${STARLEMETRY_BIND:-0.0.0.0}")
+ExecStart=$(q "$bin") $(q web) $(q --exe) $(q "$sc") $(q --bind) $(q "${STARLEMETRY_BIND:-0.0.0.0}")
 Restart=on-failure
 RestartSec=5
 
@@ -28,7 +34,8 @@ RestartSec=5
 WantedBy=default.target
 UNIT
   "$ctl" --user daemon-reload
-  "$ctl" --user enable --now starlemetry-web
+  "$ctl" --user enable starlemetry-web
+  "$ctl" --user restart starlemetry-web
   ;;
 uninstall)
   "$ctl" --user disable --now starlemetry-web || true

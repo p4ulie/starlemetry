@@ -372,6 +372,21 @@ def test_noarg_not_found_exits(monkeypatch, capsys):
     assert "--exe" in capsys.readouterr().err
 
 
+def test_noarg_schema_error_exits_without_browser(tmp_path, monkeypatch, capsys):
+    exe = tmp_path / "StarCitizen.exe"; exe.write_bytes(b"x")
+    opened = []
+    def boom(p): raise schema.SchemaError("no telemetry schema")
+    monkeypatch.setattr(cli, "find_exe", lambda *a, **k: (exe, [exe]))
+    monkeypatch.setattr(schema, "load", boom)
+    monkeypatch.setattr(cli.webbrowser, "open", opened.append)
+    monkeypatch.setattr(cli.threading, "Timer", lambda s, fn: type("T", (), {"start": staticmethod(fn), "daemon": False})())
+    with pytest.raises(SystemExit) as e:
+        cli.main([])
+    assert e.value.code not in (0, None)
+    assert "no telemetry schema" in capsys.readouterr().err
+    assert opened == []
+
+
 def test_noarg_found_starts_web(tmp_path, monkeypatch):
     exe = tmp_path / "StarCitizen.exe"; exe.write_bytes(b"x")
     cls = _cls(tmp_path)
@@ -396,8 +411,10 @@ def run_service(tmp_path, action, **env):
     stub = tmp_path / "stubctl"
     stub.write_text(f'#!/bin/sh\necho "$@" >> "{tmp_path}/calls"\n')
     stub.chmod(0o755)
+    fake = tmp_path / "fake-starlemetry"
+    fake.write_text(""); fake.chmod(0o755)
     full = {"PATH": "/usr/bin:/bin", "HOME": str(tmp_path), "XDG_CONFIG_HOME": str(tmp_path / "cfg"),
-            "SYSTEMCTL": str(stub), **env}
+            "SYSTEMCTL": str(stub), "STARLEMETRY_BIN": str(fake), **env}
     return subprocess.run(["sh", str(SERVICE_SH), action], env=full, capture_output=True, text=True)
 
 
@@ -416,7 +433,7 @@ def test_service_install_writes_unit(tmp_path):
     assert '"--bind" "0.0.0.0"' in unit
     assert "Restart=on-failure" in unit and "WantedBy=default.target" in unit
     calls = (tmp_path / "calls").read_text().splitlines()
-    assert calls == ["--user daemon-reload", "--user enable --now starlemetry-web"]
+    assert calls == ["--user daemon-reload", "--user enable starlemetry-web", "--user restart starlemetry-web"]
 
 
 def test_service_install_needs_sc_exe(tmp_path):
@@ -425,6 +442,23 @@ def test_service_install_needs_sc_exe(tmp_path):
         assert r.returncode == 1 and "SC_EXE" in r.stderr
         assert not unit_path(tmp_path).exists()
         assert not (tmp_path / "calls").exists()
+
+
+def test_service_install_needs_venv(tmp_path):
+    exe = tmp_path / "sc.exe"
+    exe.write_text("")
+    r = run_service(tmp_path, "install", SC_EXE=str(exe), STARLEMETRY_BIN=str(tmp_path / "nope"))
+    assert r.returncode == 1 and "uv venv" in r.stderr
+    assert not unit_path(tmp_path).exists()
+
+
+def test_service_install_absolute_exe_and_dollar(tmp_path):
+    d = tmp_path / "a$b"
+    d.mkdir()
+    (d / "sc.exe").write_text("")
+    r = run_service(tmp_path, "install", SC_EXE=str(d / "sc.exe"))
+    assert r.returncode == 0, r.stderr
+    assert f'"{tmp_path}/a$$b/sc.exe"' in unit_path(tmp_path).read_text()
 
 
 def test_service_uninstall(tmp_path):

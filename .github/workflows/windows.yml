@@ -11,15 +11,18 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
       - run: pip install . pyinstaller
       - run: pyinstaller --onefile --name starlemetry --collect-data starlemetry src/starlemetry/__main__.py
+      - name: Check the bundle contains the web page
+        run: |
+          if (-not (pyi-archive_viewer -l -b dist\starlemetry.exe | Select-String -Quiet 'index\.html')) { Write-Error "index.html missing from bundle"; exit 1 }
       - name: Smoke test
         run: dist\starlemetry.exe --help
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         with:
           name: starlemetry-windows
           path: dist/starlemetry.exe
