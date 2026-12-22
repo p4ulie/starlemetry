@@ -57,6 +57,8 @@ def _run(args, p) -> None:
     if args.cmd in ("dash", "web"):
         if args.replay and args.port is not None:
             p.error("--replay excludes --host/--port")
+        if args.replay and not Path(args.replay).is_file():
+            sys.exit(f"starlemetry: {args.replay}: no such file")
         try:
             cls = schema.response_class(schema.load(args.exe or args.protoset))
         except (schema.SchemaError, OSError, ProtoError) as e:
@@ -66,7 +68,10 @@ def _run(args, p) -> None:
         else:
             source = stream.frames(args.host or "127.0.0.1", args.port or 2942, passphrase=_passphrase(args))
         if args.cmd == "web":
-            web.serve(cls, source, args.bind, args.web_port, replay=bool(args.replay))
+            try:
+                web.serve(cls, source, args.bind, args.web_port, replay=bool(args.replay))
+            except OSError as e:  # port in use, bad address
+                sys.exit(f"starlemetry: {e}")
         else:
             dash.run(cls, source, replay=bool(args.replay))
         return

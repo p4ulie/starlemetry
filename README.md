@@ -37,7 +37,7 @@ Shortcut: `SC_EXE=.../PTU/Bin64/StarCitizen.exe mise run dash` (extra args pass 
 
 ## Second screen
 
-`starlemetry web` serves a glanceable page (Auto, Player, Vehicle, Combat, Game, Raw tabs; Auto shows Vehicle when you sit in one, else Player) and pushes every frame to it live. Open `http://127.0.0.1:2943/` on the same machine. Add `#vehicle`, `#player` etc. to the URL to pin a tab. For a phone or tablet on the LAN, add `--bind 0.0.0.0` and open `http://<pc-ip>:2943/`.
+`starlemetry web` serves a glanceable page (Auto, Player, Vehicle, Combat, Game, Raw tabs; Auto shows Vehicle when you sit in one, else Player) and pushes every frame to it live. Open `http://127.0.0.1:2943/` on the same machine. Add `#vehicle`, `#player` etc. to the URL to pin a tab. For a phone or tablet on the LAN, add `--bind 0.0.0.0` and open `http://<pc-ip>:2943/`. The server only answers requests addressed to `localhost` or an IP (not other hostnames), which blocks DNS-rebinding from web pages.
 
 > **Security:** `--bind 0.0.0.0` has no authentication, like `grpc.client.server.external=1`: anyone on the LAN can read your telemetry. Use it only on a trusted network and stop it when done.
 

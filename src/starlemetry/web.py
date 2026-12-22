@@ -1,9 +1,11 @@
+import ipaddress
 import json
 import threading
 import time
 from collections.abc import Iterable
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib import resources
+from urllib.parse import urlsplit
 
 from google.protobuf.json_format import Error as JsonError, MessageToDict
 from google.protobuf.message import DecodeError, Message
@@ -50,8 +52,21 @@ def make_server(cls, source: Iterable[tuple[int, bytes]], bind: str, port: int, 
             hub.publish(frame_json(cls, t, raw))
 
     class Handler(BaseHTTPRequestHandler):
+        def host_ok(self) -> bool:
+            # DNS rebinding guard: a hostile page can point its own name at us, but cannot forge Host.
+            h = urlsplit("//" + self.headers.get("Host", "")).hostname or ""
+            if h in ("localhost", bind):
+                return True
+            try:
+                ipaddress.ip_address(h)
+            except ValueError:
+                return False
+            return h == "127.0.0.1" or bind == "0.0.0.0"
+
         def do_GET(self):
-            if self.path == "/":
+            if not self.host_ok():
+                self.send_error(403)
+            elif self.path == "/":
                 body = (resources.files("starlemetry") / "static/index.html").read_bytes()
                 self.send_response(200)
                 self.send_header("Content-Type", "text/html; charset=utf-8")
@@ -67,11 +82,11 @@ def make_server(cls, source: Iterable[tuple[int, bytes]], bind: str, port: int, 
                 try:
                     while not self.server.stopping:
                         seq, data = hub.wait(seq, timeout=1)
-                        if data:
-                            self.wfile.write(f"data: {data}\n\n".encode())
-                            self.wfile.flush()
-                except (BrokenPipeError, ConnectionResetError):
-                    pass  # client left; only its handler ends
+                        # no frame within 1 s: a comment line keeps proxies awake and surfaces dead clients
+                        self.wfile.write(f"data: {data}\n\n".encode() if data else b": ping\n\n")
+                        self.wfile.flush()
+                except OSError:
+                    pass  # client left (reset, timeout, no route...); only its handler ends
             else:
                 self.send_error(404)
 

@@ -1,4 +1,5 @@
 import json
+import urllib.error
 import urllib.request
 import itertools
 import socket
@@ -311,3 +312,32 @@ def test_web_cli_defaults(tmp_path, monkeypatch):
     monkeypatch.setattr(web, "serve", lambda cls, src, bind, port, replay=False: got.append((bind, port)))
     cli.main(["web", "--exe", str(exe), "--replay", str(lg)])
     assert got == [("127.0.0.1", 2943)]
+
+
+def test_web_cli_missing_replay_exits(tmp_path):
+    exe = tmp_path / "e.exe"; exe.write_bytes(b"x" + fake_fdp().SerializeToString())
+    for cmd in ("web", "dash"):
+        with pytest.raises(SystemExit, match="no such file"):
+            cli.main([cmd, "--exe", str(exe), "--replay", str(tmp_path / "typo.jsonl")])
+
+
+def test_web_rejects_foreign_host(tmp_path):
+    srv, base = _web(tmp_path)
+    def status(host):
+        req = urllib.request.Request(base + "/", headers={"Host": host})
+        try:
+            return urllib.request.urlopen(req).status
+        except urllib.error.HTTPError as e:
+            return e.code
+    assert status("evil.example") == 403
+    assert status(f"127.0.0.1:{srv.server_address[1]}") == 200
+    assert status("localhost") == 200
+    srv.shutdown()
+
+
+def test_web_events_heartbeat_without_frames(tmp_path):
+    srv = web.make_server(_cls(tmp_path), iter([]), "127.0.0.1", 0)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    with urllib.request.urlopen(f"http://127.0.0.1:{srv.server_address[1]}/events", timeout=3) as r:
+        assert r.readline() == b": ping\n"
+    srv.shutdown()

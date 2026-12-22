@@ -116,7 +116,8 @@ const pages = {
         row("Radar alt", fmt(i("radar_altitude"), 0, " m")) + row("Vertical speed", fmt(i("vertical_speed_indicator"), 1, " m/s")) +
         row("Heading", fmt(i("heading"), 0, "°"))) +
       card(bar("Hydrogen", i("hydrogen_fuel")) + bar("Quantum fuel", i("quantum_fuel")) + bar("Hull", get(s, "health")) + bar("Shields", get(s, "shields.level"))) +
-      card(`<div class="chips">${ANN.map(a => `<div class="chip ${annClass(get(s, "annunciators." + a))}">${a.toUpperCase()}</div>`).join("")}</div>`) +
+      card(`<div class="chips">${ANN.map(a => { const c = annClass(get(s, "annunciators." + a)); // wall-clock phase: innerHTML rebuilds would restart the blink
+        return `<div class="chip ${c}"${c.includes("flash") ? ` style="animation-delay:-${Date.now() % 1000}ms"` : ""}>${a.toUpperCase()}</div>`; }).join("")}</div>`) +
       (qidle ? "" : card(row("Quantum", enumName(qs)) + bar("Spool", get(q, "spool_ratio")) +
         row("To", fmt(get(q, "destination.display_name"))) + row("ETA", secs(get(q, "eta_seconds"))) + row("Remaining", dist(get(q, "remaining_distance_m"))))) +
       card(row("Gear", enumName(get(s, "flight.state.gear"))) + row("Landed", fmt(get(s, "flight.state.is_landed"))) +
@@ -165,16 +166,24 @@ const pages = {
 // Auto: the vehicle block always exists (defaults are printed), so only a named vehicle counts.
 const autoTab = f => (has(get(f, "vehicle.state.name")) ? "Vehicle" : "Player");
 // Hash (#vehicle) wins over localStorage: handy for bookmarks and screenshots.
+const store = {
+  get: k => { try { return localStorage.getItem(k); } catch (_) { return null; } },
+  set: (k, v) => { try { localStorage.setItem(k, v); } catch (_) {} },
+};
+let pinned = null; // fallback when storage is blocked
 function chosen() {
   const h = location.hash.slice(1).toLowerCase();
-  const t = TABS.find(t => t.toLowerCase() === h) || localStorage.getItem("tab");
+  const t = TABS.find(t => t.toLowerCase() === h) || store.get("tab") || pinned;
   return TABS.includes(t) ? t : "Auto";
 }
-function pick(t) { history.replaceState(null, "", location.pathname); localStorage.setItem("tab", t); render(); }
+function pick(t) { history.replaceState(null, "", location.pathname); pinned = t; store.set("tab", t); render(); }
+
+// Nav is built once: rebuilding it every frame would swallow phone taps.
+document.getElementById("nav").innerHTML = TABS.map(t => `<button onclick="pick('${t}')">${t}</button>`).join("");
 
 function render() {
   const sel = chosen();
-  document.getElementById("nav").innerHTML = TABS.map(t => `<button class="${t === sel ? "on" : ""}" onclick="pick('${t}')">${t}</button>`).join("");
+  for (const b of document.getElementById("nav").children) b.classList.toggle("on", b.textContent === sel);
   const main = document.getElementById("main");
   if (!last) return;
   if (last.error) { main.innerHTML = card(`<div class="k">Decode error</div><div>${esc(last.error)}</div>`); return; }
@@ -183,10 +192,21 @@ function render() {
   catch (e) { main.innerHTML = card(`<div class="k">Render error</div><div>${esc(e)}</div>`); } // never a blank page
 }
 
-const es = new EventSource("events"); // relative: works behind a path prefix
-es.onmessage = e => { try { last = JSON.parse(e.data); lastAt = Date.now(); render(); } catch (_) {} };
+function connect() {
+  es = new EventSource("events"); // relative: works behind a path prefix
+  es.onmessage = e => {
+    try {
+      const m = JSON.parse(e.data);
+      if (!last || m.t !== last.t) lastAt = Date.now(); // a reconnect resends the old frame: not fresh
+      last = m; render();
+    } catch (_) {}
+  };
+}
+let es; connect();
 setInterval(() => {
-  document.getElementById("stale").style.display = Date.now() - lastAt > 3000 ? "block" : "none";
+  const age = Date.now() - lastAt;
+  document.getElementById("stale").style.display = age > 3000 ? "block" : "none";
+  if (age > 10000) { es.close(); connect(); lastAt = Date.now() - 3001; } // some mobile browsers keep a dead stream "open"
 }, 500);
 window.addEventListener("hashchange", render);
 render();
