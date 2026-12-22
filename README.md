@@ -12,25 +12,25 @@ uv venv && uv pip install -e .    # or: pipx install .   (Python >= 3.11)
 
 ### Windows: download and run
 
-1. Turn telemetry on first (see "Enable telemetry" below): add the line `server.game.telemetry.enabled=1` to `C:\Program Files\Roberts Space Industries\StarCitizen\PTU\user.cfg` (create the file if it does not exist), then restart the game. Notepad saves it as `user.cfg.txt` unless you choose "Save as type: All files".
+1. Turn telemetry on first (see "Enable telemetry" below): add the line `server.game.telemetry.enabled=1` to `C:\Program Files\Roberts Space Industries\StarCitizen\LIVE\user.cfg` (create the file if it does not exist), then restart the game. Notepad saves it as `user.cfg.txt` unless you choose "Save as type: All files".
 2. Download `starlemetry.exe` from the latest [release](../../releases) and put it anywhere.
 3. Double-click it. Windows may say "Windows protected your PC" because the file is not code-signed: click **More info**, then **Run anyway**.
-4. A black window opens, starlemetry finds Star Citizen on your drives (PTU first, then LIVE), starts the dashboard and opens it in your browser at `http://127.0.0.1:2943/`. Close the window to stop it.
+4. A black window opens, starlemetry finds Star Citizen on your drives, starts the dashboard and opens it in your browser at `http://127.0.0.1:2943/`. Close the window to stop it.
 5. To see it on a phone, open `http://<your-pc-ip>:2943/` on the phone (same Wi-Fi). The first time, Windows asks whether to allow starlemetry through the firewall: allow it on private networks only.
 
-If it says it cannot find the game, it lists every place it looked. Run it from a terminal with `starlemetry.exe web --exe "D:\Games\StarCitizen\PTU\Bin64\StarCitizen.exe"` instead, or set `SC_EXE` to that path.
+If it says it cannot find the game, it lists every place it looked. Run it from a terminal with `starlemetry.exe web --exe "D:\Games\StarCitizen\LIVE\Bin64\StarCitizen.exe"` instead, or set `SC_EXE` to that path.
 
 ## Enable telemetry
 
-The feed exists in the PTU only, is off by default, and CIG has toggled it between builds. Enable it with the line `server.game.telemetry.enabled=1` in `StarCitizen/PTU/user.cfg` (dotted form; the dashed `server-game-telemetry-enabled 1` is ignored there), then restart the game. `Game.log` should show `Local services server is running on 127.0.0.1:2942` once your character spawns. If you changed `grpc.client.server.port`, pass `--port` (default 2942).
+The feed is off by default, and CIG has toggled it between builds. Enable it with the line `server.game.telemetry.enabled=1` in `StarCitizen/LIVE/user.cfg` (dotted form; the dashed `server-game-telemetry-enabled 1` is ignored there), then restart the game. `Game.log` should show `Local services server is running on 127.0.0.1:2942` once your character spawns. If you changed `grpc.client.server.port`, pass `--port` (default 2942).
 
-Newer PTU builds require a passphrase: the game generates one and saves it in `PTU/user/client/0/Profiles/default/attributes.xml` (also shown in the game's options). starlemetry reads it from there via `--exe` or `$SC_EXE` and re-reads it after every reconnect, so a regenerated passphrase is picked up. Otherwise pass `--passphrase` or set `STARLEMETRY_PASSPHRASE`.
+The game requires a passphrase: the game generates one and saves it in `LIVE/user/client/0/Profiles/default/attributes.xml` (also shown in the game's options). starlemetry reads it from there via `--exe` or `$SC_EXE` and re-reads it after every reconnect, so a regenerated passphrase is picked up. Otherwise pass `--passphrase` or set `STARLEMETRY_PASSPHRASE`.
 
 If the game runs on another machine, also set `grpc.client.server.external=1`.
 
 > **Security:** `grpc.client.server.external=1` binds 0.0.0.0 with no authentication. Anyone on the LAN can read your telemetry and trigger allowlisted game actions. Use it only on a trusted network and turn it off when done.
 
-`record` needs no schema. `dash` does: point `--exe` at `StarCitizen/PTU/Bin64/StarCitizen.exe`, or extract once with `starlemetry schema` and pass `--protoset`. A protoset must match the game build; re-extract after every patch.
+`record` needs no schema. `dash` does: point `--exe` at `StarCitizen/LIVE/Bin64/StarCitizen.exe`, or extract once with `starlemetry schema` and pass `--protoset`. A protoset must match the game build; re-extract after every patch.
 
 ## Commands
 
@@ -41,7 +41,7 @@ starlemetry dash (--exe EXE | --protoset FILE) [--host H --port P | --replay LOG
 starlemetry web (--exe EXE | --protoset FILE) [--host H --port P | --replay LOG] [--passphrase P] [--bind ADDR] [--web-port N]   # phone/browser dashboard on port 2943, all interfaces by default
 ```
 
-Shortcut: `SC_EXE=.../PTU/Bin64/StarCitizen.exe mise run dash` (extra args pass through, e.g. `mise run dash --replay LOG`).
+Shortcut: `SC_EXE=.../LIVE/Bin64/StarCitizen.exe mise run dash` (extra args pass through, e.g. `mise run dash --replay LOG`).
 
 `dash` lays out sub-trees side by side, so a wide terminal shows everything; a small terminal still clips.
 
@@ -56,7 +56,7 @@ Shortcut: `SC_EXE=.../PTU/Bin64/StarCitizen.exe mise run dash` (extra args pass 
 Keep the web second screen running in the background (starts at login):
 
 ```sh
-SC_EXE=/path/to/StarCitizen/PTU/Bin64/StarCitizen.exe mise run service:install
+SC_EXE=/path/to/StarCitizen/LIVE/Bin64/StarCitizen.exe mise run service:install
 mise run service:logs        # follow the log
 mise run service:uninstall
 ```

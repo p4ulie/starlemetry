@@ -348,7 +348,7 @@ def test_candidates_order():
     ptu = r"C:\Program Files\Roberts Space Industries\StarCitizen\PTU\Bin64\StarCitizen.exe"
     live = r"C:\Program Files\Roberts Space Industries\StarCitizen\LIVE\Bin64\StarCitizen.exe"
     assert got[0] == "X"
-    assert got.index(ptu) < got.index(live)
+    assert got.index(live) < got.index(ptu)
     c = [i for i, s in enumerate(got) if s.startswith("C:")]
     d = [i for i, s in enumerate(got) if s.startswith("D:")]
     assert c and d and max(c) < min(d)

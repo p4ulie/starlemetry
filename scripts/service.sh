@@ -11,7 +11,7 @@ q() { printf '"%s"' "$(printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' -e
 case "${1:-}" in
 install)
   if [ ! -f "${SC_EXE:-}" ]; then
-    echo "set SC_EXE to the path of StarCitizen.exe (.../StarCitizen/PTU/Bin64/StarCitizen.exe)" >&2
+    echo "set SC_EXE to the path of StarCitizen.exe (.../StarCitizen/LIVE/Bin64/StarCitizen.exe)" >&2
     exit 1
   fi
   bin=${STARLEMETRY_BIN:-$root/.venv/bin/starlemetry}

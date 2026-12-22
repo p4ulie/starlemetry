@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.2 — 2026-12-22
+
+- The feed runs on 5.0 LIVE: the double-click start looks for LIVE before PTU, and the README and service hint point at `LIVE` paths.
+
 ## 0.3.1 — 2026-12-22
 
 - `web` (and the double-click start) binds `0.0.0.0` by default, so a phone on the LAN can connect without `--bind`; `--bind 127.0.0.1` keeps it on this PC. The startup line shows a URL a browser can open.

@@ -21,10 +21,10 @@ def _drives() -> list[str]:
 
 
 def candidates(env: Mapping[str, str], drives: Iterable[str]) -> list[Path]:
-    """Where StarCitizen.exe may live: $SC_EXE, then per drive PTU before LIVE (the feed is PTU only)."""
+    """Where StarCitizen.exe may live: $SC_EXE, then per drive LIVE before PTU."""
     out = [Path(env["SC_EXE"])] if env.get("SC_EXE") else []
     for d in drives:
-        for ch in ("PTU", "LIVE"):
+        for ch in ("LIVE", "PTU"):
             out += [Path(f"{d}\\Program Files\\{_REL.format(ch)}"), Path(f"{d}\\{_REL.format(ch)}")]
     return out
 
