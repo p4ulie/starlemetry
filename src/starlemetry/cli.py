@@ -6,7 +6,7 @@ from pathlib import Path
 
 from google.protobuf.message import Error as ProtoError
 
-from . import dash, log, schema, stream
+from . import dash, log, schema, stream, web
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -28,7 +28,17 @@ def main(argv: list[str] | None = None) -> None:
     src.add_argument("--replay", type=Path, help="replay a recorded log instead of going live")
     src.add_argument("--host")
     d.add_argument("--port", type=int)
-    for sp in (r, d):
+    w = sub.add_parser("web", help="serve decoded telemetry to browsers (second screen)")
+    g = w.add_mutually_exclusive_group(required=True)
+    g.add_argument("--exe", type=Path)
+    g.add_argument("--protoset", type=Path)
+    src = w.add_mutually_exclusive_group()
+    src.add_argument("--replay", type=Path, help="replay a recorded log instead of going live")
+    src.add_argument("--host")
+    w.add_argument("--port", type=int)
+    w.add_argument("--bind", default="127.0.0.1", help="address to serve on (0.0.0.0 for the LAN)")
+    w.add_argument("--web-port", type=int, default=8080)
+    for sp in (r, d, w):
         sp.add_argument("--passphrase", help="telemetry passphrase (default: $STARLEMETRY_PASSPHRASE, else read from the game profile)")
     args = p.parse_args(argv)
     try:
@@ -44,7 +54,7 @@ def _run(args, p) -> None:
         except (schema.SchemaError, OSError) as e:
             sys.exit(f"starlemetry: {e}")
         return
-    if args.cmd == "dash":
+    if args.cmd in ("dash", "web"):
         if args.replay and args.port is not None:
             p.error("--replay excludes --host/--port")
         try:
@@ -52,9 +62,13 @@ def _run(args, p) -> None:
         except (schema.SchemaError, OSError, ProtoError) as e:
             sys.exit(f"starlemetry: {e}")
         if args.replay:
-            dash.run(cls, log.read(args.replay), replay=True)
+            source = log.read(args.replay)
         else:
-            dash.run(cls, stream.frames(args.host or "127.0.0.1", args.port or 2942, passphrase=_passphrase(args)))
+            source = stream.frames(args.host or "127.0.0.1", args.port or 2942, passphrase=_passphrase(args))
+        if args.cmd == "web":
+            web.serve(cls, source, args.bind, args.web_port, replay=bool(args.replay))
+        else:
+            dash.run(cls, source, replay=bool(args.replay))
         return
     path = args.out / time.strftime("starlemetry-%Y%m%d-%H%M%S.jsonl")
     args.out.mkdir(parents=True, exist_ok=True)
