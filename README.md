@@ -12,7 +12,7 @@ uv venv && uv pip install -e .    # or: pipx install .   (Python >= 3.11)
 
 ### Windows: download and run
 
-1. Turn telemetry on first (see "Enable telemetry" below): add the line `server.game.telemetry.enabled=1` to `C:\Program Files\Roberts Space Industries\StarCitizen\LIVE\user.cfg` (create the file if it does not exist), then restart the game. Notepad saves it as `user.cfg.txt` unless you choose "Save as type: All files".
+1. Turn telemetry on first (see "Enable telemetry" below): put the three lines shown there in `C:\Program Files\Roberts Space Industries\StarCitizen\LIVE\user.cfg` (create the file if it does not exist), then restart the game. Notepad saves it as `user.cfg.txt` unless you choose "Save as type: All files".
 2. Download `starlemetry.exe` from the latest [release](../../releases) and put it anywhere.
 3. Double-click it. Windows may say "Windows protected your PC" because the file is not code-signed: click **More info**, then **Run anyway**.
 4. A black window opens, starlemetry finds Star Citizen on your drives, starts the dashboard and opens it in your browser at `http://127.0.0.1:2943/`. Close the window to stop it.
@@ -22,7 +22,15 @@ If it says it cannot find the game, it lists every place it looked. Run it from 
 
 ## Enable telemetry
 
-The feed is off by default, and CIG has toggled it between builds. Enable it with the line `server.game.telemetry.enabled=1` in `StarCitizen/LIVE/user.cfg` (dotted form; the dashed `server-game-telemetry-enabled 1` is ignored there), then restart the game. `Game.log` should show `Local services server is running on 127.0.0.1:2942` once your character spawns. If you changed `grpc.client.server.port`, pass `--port` (default 2942).
+The feed is off by default, and CIG has toggled it between builds. Put these lines in `StarCitizen/LIVE/user.cfg` (create it next to `Bin64/`; under Wine that is inside the prefix, e.g. `drive_c/Program Files/Roberts Space Industries/StarCitizen/LIVE/user.cfg`):
+
+```
+grpc.client.server.enabled = 1
+grpc.client.server.port = 2942
+server.game.telemetry.enabled = 1
+```
+
+Use the dotted form; the dashed `server-game-telemetry-enabled 1` is ignored. The game reads the file only at startup, so restart it. Without the file starlemetry keeps printing `telemetry unavailable ... (UNAVAILABLE)`. `Game.log` should show `Local services server is running on 127.0.0.1:2942` once your character spawns. If you changed `grpc.client.server.port`, pass `--port` (default 2942).
 
 The game requires a passphrase: the game generates one and saves it in `LIVE/user/client/0/Profiles/default/attributes.xml` (also shown in the game's options). starlemetry reads it from there via `--exe` or `$SC_EXE` and re-reads it after every reconnect, so a regenerated passphrase is picked up. Otherwise pass `--passphrase` or set `STARLEMETRY_PASSPHRASE`.
 
