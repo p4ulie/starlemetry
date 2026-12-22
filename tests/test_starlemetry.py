@@ -302,3 +302,12 @@ def test_web_client_disconnect_keeps_server(tmp_path):
             line = r.readline()
     assert "t" in json.loads(line[6:])
     srv.shutdown()
+
+
+def test_web_cli_defaults(tmp_path, monkeypatch):
+    exe = tmp_path / "e.exe"; exe.write_bytes(b"x" + fake_fdp().SerializeToString())
+    lg = tmp_path / "l.jsonl"; log.write(lg, [])
+    got = []
+    monkeypatch.setattr(web, "serve", lambda cls, src, bind, port, replay=False: got.append((bind, port)))
+    cli.main(["web", "--exe", str(exe), "--replay", str(lg)])
+    assert got == [("127.0.0.1", 2943)]

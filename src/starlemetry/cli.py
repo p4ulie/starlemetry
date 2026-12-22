@@ -37,7 +37,7 @@ def main(argv: list[str] | None = None) -> None:
     src.add_argument("--host")
     w.add_argument("--port", type=int)
     w.add_argument("--bind", default="127.0.0.1", help="address to serve on (0.0.0.0 for the LAN)")
-    w.add_argument("--web-port", type=int, default=8080)
+    w.add_argument("--web-port", type=int, default=2943)
     for sp in (r, d, w):
         sp.add_argument("--passphrase", help="telemetry passphrase (default: $STARLEMETRY_PASSPHRASE, else read from the game profile)")
     args = p.parse_args(argv)
