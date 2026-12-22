@@ -28,11 +28,18 @@ If the game runs on another machine, also set `grpc.client.server.external=1`.
 starlemetry record [--host H] [--port P] [--out DIR] [--exe EXE | --passphrase P]   # raw frames -> starlemetry-YYYYmmdd-HHMMSS.jsonl
 starlemetry schema EXE -o FILE.protoset                # extract the schema from StarCitizen.exe
 starlemetry dash (--exe EXE | --protoset FILE) [--host H --port P | --replay LOG] [--passphrase P]   # live text-UI tree of every field
+starlemetry web (--exe EXE | --protoset FILE) [--host H --port P | --replay LOG] [--passphrase P] [--bind ADDR] [--web-port N]   # phone/browser dashboard, http://127.0.0.1:2943/
 ```
 
 Shortcut: `SC_EXE=.../PTU/Bin64/StarCitizen.exe mise run dash` (extra args pass through, e.g. `mise run dash --replay LOG`).
 
 `dash` lays out sub-trees side by side, so a wide terminal shows everything; a small terminal still clips.
+
+## Second screen
+
+`starlemetry web` serves a glanceable page (Auto, Player, Vehicle, Combat, Game, Raw tabs; Auto shows Vehicle when you sit in one, else Player) and pushes every frame to it live. Open `http://127.0.0.1:2943/` on the same machine. Add `#vehicle`, `#player` etc. to the URL to pin a tab. For a phone or tablet on the LAN, add `--bind 0.0.0.0` and open `http://<pc-ip>:2943/`. The server only answers requests addressed to `localhost` or an IP (not other hostnames), which blocks DNS-rebinding from web pages.
+
+> **Security:** `--bind 0.0.0.0` has no authentication, like `grpc.client.server.external=1`: anyone on the LAN can read your telemetry. Use it only on a trusted network and stop it when done.
 
 ## Development
 

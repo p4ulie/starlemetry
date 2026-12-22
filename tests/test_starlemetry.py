@@ -1,3 +1,6 @@
+import json
+import urllib.error
+import urllib.request
 import itertools
 import socket
 import subprocess
@@ -11,7 +14,7 @@ import pytest
 import rich.console
 from google.protobuf import descriptor_pb2
 
-from starlemetry import cli, dash, log, schema, stream
+from starlemetry import cli, dash, log, schema, stream, web
 
 
 def start_fake_on(port, frames):
@@ -253,3 +256,88 @@ def test_frames_sends_saved_passphrase(tmp_path):
     _, b = next(stream.frames(port=port, retry_s=0.05, passphrase=lambda: next(keys)))
     assert b == b"ok"
     srv.stop(0)
+
+
+def test_frame_json_decodes(tmp_path):
+    cls = _cls(tmp_path); m = cls(); m.actor.vitals.health = 0.5
+    d = json.loads(web.frame_json(cls, 2_000_000_000, m.SerializeToString()))
+    assert d["t"] == 2000 and d["frame"]["actor"]["vitals"]["health"] == 0.5
+
+
+def test_frame_json_bad_frame(tmp_path):
+    assert "error" in json.loads(web.frame_json(_cls(tmp_path), 0, b"\xff\xff\xff"))
+
+
+def test_hub_wait_blocks_until_publish():
+    h = web.Hub(); threading.Timer(0.1, h.publish, ["x"]).start()
+    assert h.wait(0) == (1, "x")
+
+
+def _web(tmp_path):
+    cls = _cls(tmp_path); m = cls(); m.actor.vitals.health = 0.25
+    frames = [(1, b"\xff\xff\xff"), (2, m.SerializeToString())]  # bad frame first: stream must survive
+    srv = web.make_server(cls, iter(frames), "127.0.0.1", 0)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    return srv, f"http://127.0.0.1:{srv.server_address[1]}"
+
+
+def test_web_serves_page_and_events(tmp_path):
+    srv, base = _web(tmp_path)
+    assert b"<html" in urllib.request.urlopen(base + "/").read().lower()
+    with urllib.request.urlopen(base + "/events", timeout=5) as r:
+        d = {}
+        while "frame" not in d:  # a late client sees only the newest frame, so read until it
+            line = r.readline()
+            if line.startswith(b"data: "):
+                d = json.loads(line[6:])
+    assert d["frame"]["actor"]["vitals"]["health"] == 0.25
+    srv.shutdown()
+
+
+def test_web_client_disconnect_keeps_server(tmp_path):
+    srv, base = _web(tmp_path)
+    urllib.request.urlopen(base + "/events", timeout=5).close()
+    with urllib.request.urlopen(base + "/events", timeout=5) as r:
+        line = b""
+        while not line.startswith(b"data: "):
+            line = r.readline()
+    assert "t" in json.loads(line[6:])
+    srv.shutdown()
+
+
+def test_web_cli_defaults(tmp_path, monkeypatch):
+    exe = tmp_path / "e.exe"; exe.write_bytes(b"x" + fake_fdp().SerializeToString())
+    lg = tmp_path / "l.jsonl"; log.write(lg, [])
+    got = []
+    monkeypatch.setattr(web, "serve", lambda cls, src, bind, port, replay=False: got.append((bind, port)))
+    cli.main(["web", "--exe", str(exe), "--replay", str(lg)])
+    assert got == [("127.0.0.1", 2943)]
+
+
+def test_web_cli_missing_replay_exits(tmp_path):
+    exe = tmp_path / "e.exe"; exe.write_bytes(b"x" + fake_fdp().SerializeToString())
+    for cmd in ("web", "dash"):
+        with pytest.raises(SystemExit, match="no such file"):
+            cli.main([cmd, "--exe", str(exe), "--replay", str(tmp_path / "typo.jsonl")])
+
+
+def test_web_rejects_foreign_host(tmp_path):
+    srv, base = _web(tmp_path)
+    def status(host):
+        req = urllib.request.Request(base + "/", headers={"Host": host})
+        try:
+            return urllib.request.urlopen(req).status
+        except urllib.error.HTTPError as e:
+            return e.code
+    assert status("evil.example") == 403
+    assert status(f"127.0.0.1:{srv.server_address[1]}") == 200
+    assert status("localhost") == 200
+    srv.shutdown()
+
+
+def test_web_events_heartbeat_without_frames(tmp_path):
+    srv = web.make_server(_cls(tmp_path), iter([]), "127.0.0.1", 0)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    with urllib.request.urlopen(f"http://127.0.0.1:{srv.server_address[1]}/events", timeout=3) as r:
+        assert r.readline() == b": ping\n"
+    srv.shutdown()
