@@ -61,7 +61,7 @@ mise run service:logs        # follow the log
 mise run service:uninstall
 ```
 
-It binds `0.0.0.0` so your phone can reach it; set `STARLEMETRY_BIND` before installing to change that. Installing again overwrites the unit.
+It binds `0.0.0.0` so your phone can reach it; installing again overwrites the unit. For a phone to connect, open TCP 2943 to your LAN only, e.g. `sudo ufw allow from 192.168.1.0/24 to any port 2943 proto tcp`. The service has no authentication and runs from every login: see the Security note under "Second screen". To keep it local-only, install with `STARLEMETRY_BIND=127.0.0.1`.
 
 ## Development
 
