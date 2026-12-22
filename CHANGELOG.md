@@ -4,6 +4,7 @@
 
 - Run `starlemetry` with no arguments: it finds `StarCitizen.exe` (`$SC_EXE`, then the usual install folders on every drive, PTU before LIVE), starts the web dashboard and opens your browser. Not found: it lists the paths it tried and exits with code 2.
 - A one-file Windows `starlemetry.exe`, built by GitHub Actions and attached to tagged releases.
+- `mise run service:install`, `service:uninstall` and `service:logs` run the web second screen as a systemd user service on Linux.
 
 ## 0.2.1 — 2026-12-22
 

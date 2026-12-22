@@ -51,6 +51,18 @@ Shortcut: `SC_EXE=.../PTU/Bin64/StarCitizen.exe mise run dash` (extra args pass 
 
 > **Security:** `--bind 0.0.0.0` has no authentication, like `grpc.client.server.external=1`: anyone on the LAN can read your telemetry. Use it only on a trusted network and stop it when done.
 
+## Linux: run as a user service
+
+Keep the web second screen running in the background (starts at login):
+
+```sh
+SC_EXE=/path/to/StarCitizen/PTU/Bin64/StarCitizen.exe mise run service:install
+mise run service:logs        # follow the log
+mise run service:uninstall
+```
+
+It binds `0.0.0.0` so your phone can reach it; set `STARLEMETRY_BIND` before installing to change that. Installing again overwrites the unit.
+
 ## Development
 
 ```

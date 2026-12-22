@@ -385,3 +385,54 @@ def test_noarg_found_starts_web(tmp_path, monkeypatch):
     cli.main([])
     assert served == [("127.0.0.1", 2943)]
     assert opened == ["http://127.0.0.1:2943/"]
+
+
+# --- scripts/service.sh ---
+
+SERVICE_SH = __import__("pathlib").Path(__file__).resolve().parent.parent / "scripts" / "service.sh"
+
+
+def run_service(tmp_path, action, **env):
+    stub = tmp_path / "stubctl"
+    stub.write_text(f'#!/bin/sh\necho "$@" >> "{tmp_path}/calls"\n')
+    stub.chmod(0o755)
+    full = {"PATH": "/usr/bin:/bin", "HOME": str(tmp_path), "XDG_CONFIG_HOME": str(tmp_path / "cfg"),
+            "SYSTEMCTL": str(stub), **env}
+    return subprocess.run(["sh", str(SERVICE_SH), action], env=full, capture_output=True, text=True)
+
+
+def unit_path(tmp_path):
+    return tmp_path / "cfg" / "systemd" / "user" / "starlemetry-web.service"
+
+
+def test_service_install_writes_unit(tmp_path):
+    exe = tmp_path / "Star Citizen" / "StarCitizen.exe"
+    exe.parent.mkdir()
+    exe.write_text("")
+    r = run_service(tmp_path, "install", SC_EXE=str(exe))
+    assert r.returncode == 0, r.stderr
+    unit = unit_path(tmp_path).read_text()
+    assert f'"--exe" "{exe}"' in unit
+    assert '"--bind" "0.0.0.0"' in unit
+    assert "Restart=on-failure" in unit and "WantedBy=default.target" in unit
+    calls = (tmp_path / "calls").read_text().splitlines()
+    assert calls == ["--user daemon-reload", "--user enable --now starlemetry-web"]
+
+
+def test_service_install_needs_sc_exe(tmp_path):
+    for env in ({}, {"SC_EXE": str(tmp_path / "missing.exe")}):
+        r = run_service(tmp_path, "install", **env)
+        assert r.returncode == 1 and "SC_EXE" in r.stderr
+        assert not unit_path(tmp_path).exists()
+        assert not (tmp_path / "calls").exists()
+
+
+def test_service_uninstall(tmp_path):
+    exe = tmp_path / "sc.exe"
+    exe.write_text("")
+    run_service(tmp_path, "install", SC_EXE=str(exe))
+    (tmp_path / "calls").unlink()
+    r = run_service(tmp_path, "uninstall")
+    assert r.returncode == 0, r.stderr
+    assert not unit_path(tmp_path).exists()
+    assert (tmp_path / "calls").read_text().splitlines()[0] == "--user disable --now starlemetry-web"

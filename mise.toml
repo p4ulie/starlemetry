@@ -8,3 +8,15 @@ run = '.venv/bin/starlemetry dash --exe "${SC_EXE:?set SC_EXE to .../StarCitizen
 [tasks.web]
 description = "Web second screen; extra args are passed on (e.g. --replay LOG, --bind 0.0.0.0)"
 run = '.venv/bin/starlemetry web --exe "${SC_EXE:?set SC_EXE to .../StarCitizen/PTU/Bin64/StarCitizen.exe}"'
+
+[tasks."service:install"]
+description = "Install and start the web second screen as a systemd user service (needs SC_EXE; STARLEMETRY_BIND optional)"
+run = "scripts/service.sh install"
+
+[tasks."service:uninstall"]
+description = "Stop and remove the systemd user service"
+run = "scripts/service.sh uninstall"
+
+[tasks."service:logs"]
+description = "Follow the service log"
+run = "journalctl --user -u starlemetry-web -f"
