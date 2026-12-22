@@ -94,7 +94,10 @@ def main(argv: list[str] | None = None) -> None:
             if isinstance(e.code, str):
                 print(e.code, file=sys.stderr)
             if sys.stdin.isatty():
-                input("Press Enter to close...")
+                try:
+                    input("Press Enter to close...")
+                except (EOFError, KeyboardInterrupt):
+                    pass
             sys.exit(e.code if isinstance(e.code, int) else 1)
         raise
 
@@ -120,13 +123,9 @@ def _run(args, p) -> None:
         else:
             source = stream.frames(args.host or "127.0.0.1", args.port or 2942, passphrase=_passphrase(args))
         if args.cmd == "web":
-            if getattr(args, "open_url", None):
-                # ponytail: fixed 0.5s delay instead of waiting for the bind
-                t = threading.Timer(0.5, lambda: webbrowser.open(args.open_url))
-                t.daemon = True
-                t.start()
+            ready = {"on_ready": lambda: webbrowser.open(args.open_url)} if getattr(args, "open_url", None) else {}
             try:
-                web.serve(cls, source, args.bind, args.web_port, replay=bool(args.replay))
+                web.serve(cls, source, args.bind, args.web_port, replay=bool(args.replay), **ready)
             except OSError as e:  # port in use, bad address
                 sys.exit(f"starlemetry: {e}")
         else:

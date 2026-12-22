@@ -379,7 +379,6 @@ def test_noarg_schema_error_exits_without_browser(tmp_path, monkeypatch, capsys)
     monkeypatch.setattr(cli, "find_exe", lambda *a, **k: (exe, [exe]))
     monkeypatch.setattr(schema, "load", boom)
     monkeypatch.setattr(cli.webbrowser, "open", opened.append)
-    monkeypatch.setattr(cli.threading, "Timer", lambda s, fn: type("T", (), {"start": staticmethod(fn), "daemon": False})())
     with pytest.raises(SystemExit) as e:
         cli.main([])
     assert e.value.code not in (0, None)
@@ -394,12 +393,30 @@ def test_noarg_found_starts_web(tmp_path, monkeypatch):
     monkeypatch.setattr(cli, "find_exe", lambda *a, **k: (exe, [exe]))
     monkeypatch.setattr(schema, "load", lambda p: None)
     monkeypatch.setattr(schema, "response_class", lambda s: cls)
-    monkeypatch.setattr(web, "serve", lambda c, src, bind, port, replay=False: served.append((bind, port)))
+    def serve(c, src, bind, port, replay=False, on_ready=None):
+        served.append((bind, port)); on_ready()
+    monkeypatch.setattr(web, "serve", serve)
     monkeypatch.setattr(cli.webbrowser, "open", opened.append)
-    monkeypatch.setattr(cli.threading, "Timer", lambda s, fn: type("T", (), {"start": staticmethod(fn)}))
     cli.main([])
     assert served == [("127.0.0.1", 2943)]
     assert opened == ["http://127.0.0.1:2943/"]
+
+
+def test_noarg_bind_error_exits_without_browser(tmp_path, monkeypatch, capsys):
+    exe = tmp_path / "StarCitizen.exe"; exe.write_bytes(b"x")
+    cls = _cls(tmp_path)
+    opened = []
+    def serve(*a, **k): raise OSError("address in use")
+    monkeypatch.setattr(cli, "find_exe", lambda *a, **k: (exe, [exe]))
+    monkeypatch.setattr(schema, "load", lambda p: None)
+    monkeypatch.setattr(schema, "response_class", lambda s: cls)
+    monkeypatch.setattr(web, "serve", serve)
+    monkeypatch.setattr(cli.webbrowser, "open", opened.append)
+    with pytest.raises(SystemExit) as e:
+        cli.main([])
+    assert e.value.code not in (0, None)
+    assert "address in use" in capsys.readouterr().err
+    assert opened == []
 
 
 # --- scripts/service.sh ---
