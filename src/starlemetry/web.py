@@ -106,7 +106,9 @@ def make_server(cls, source: Iterable[tuple[int, bytes]], bind: str, port: int, 
     return srv
 
 
-def serve(cls, source, bind: str, port: int, replay: bool = False) -> None:
+def serve(cls, source, bind: str, port: int, replay: bool = False, on_ready=None) -> None:
     srv = make_server(cls, source, bind, port, replay)
     print(f"http://{bind}:{srv.server_address[1]}/", flush=True)
+    if on_ready:
+        on_ready()  # bound: the listen backlog accepts connections even before serve_forever
     srv.serve_forever()

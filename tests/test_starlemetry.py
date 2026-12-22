@@ -341,3 +341,149 @@ def test_web_events_heartbeat_without_frames(tmp_path):
     with urllib.request.urlopen(f"http://127.0.0.1:{srv.server_address[1]}/events", timeout=3) as r:
         assert r.readline() == b": ping\n"
     srv.shutdown()
+
+
+def test_candidates_order():
+    got = [str(p) for p in cli.candidates({"SC_EXE": "X"}, ["C:", "D:"])]
+    ptu = r"C:\Program Files\Roberts Space Industries\StarCitizen\PTU\Bin64\StarCitizen.exe"
+    live = r"C:\Program Files\Roberts Space Industries\StarCitizen\LIVE\Bin64\StarCitizen.exe"
+    assert got[0] == "X"
+    assert got.index(ptu) < got.index(live)
+    c = [i for i, s in enumerate(got) if s.startswith("C:")]
+    d = [i for i, s in enumerate(got) if s.startswith("D:")]
+    assert c and d and max(c) < min(d)
+
+
+def test_find_exe_picks_first_existing(tmp_path):
+    a, b = tmp_path / "a.exe", tmp_path / "b.exe"
+    b.write_bytes(b"x")
+    found, tried = cli.find_exe({"SC_EXE": str(a)}, [])
+    assert found is None and tried == [a]  # a missing SC_EXE is reported, not accepted
+    exe = cli.find_exe({"SC_EXE": str(b)}, [])[0]
+    assert exe == b
+
+
+def test_noarg_not_found_exits(monkeypatch, capsys):
+    monkeypatch.delenv("SC_EXE", raising=False)
+    monkeypatch.setattr(cli, "_drives", lambda: [])
+    with pytest.raises(SystemExit) as e:
+        cli.main([])
+    assert e.value.code == 2
+    assert "--exe" in capsys.readouterr().err
+
+
+def test_noarg_schema_error_exits_without_browser(tmp_path, monkeypatch, capsys):
+    exe = tmp_path / "StarCitizen.exe"; exe.write_bytes(b"x")
+    opened = []
+    def boom(p): raise schema.SchemaError("no telemetry schema")
+    monkeypatch.setattr(cli, "find_exe", lambda *a, **k: (exe, [exe]))
+    monkeypatch.setattr(schema, "load", boom)
+    monkeypatch.setattr(cli.webbrowser, "open", opened.append)
+    with pytest.raises(SystemExit) as e:
+        cli.main([])
+    assert e.value.code not in (0, None)
+    assert "no telemetry schema" in capsys.readouterr().err
+    assert opened == []
+
+
+def test_noarg_found_starts_web(tmp_path, monkeypatch):
+    exe = tmp_path / "StarCitizen.exe"; exe.write_bytes(b"x")
+    cls = _cls(tmp_path)
+    served, opened = [], []
+    monkeypatch.setattr(cli, "find_exe", lambda *a, **k: (exe, [exe]))
+    monkeypatch.setattr(schema, "load", lambda p: None)
+    monkeypatch.setattr(schema, "response_class", lambda s: cls)
+    def serve(c, src, bind, port, replay=False, on_ready=None):
+        served.append((bind, port)); on_ready()
+    monkeypatch.setattr(web, "serve", serve)
+    monkeypatch.setattr(cli.webbrowser, "open", opened.append)
+    cli.main([])
+    assert served == [("127.0.0.1", 2943)]
+    assert opened == ["http://127.0.0.1:2943/"]
+
+
+def test_noarg_bind_error_exits_without_browser(tmp_path, monkeypatch, capsys):
+    exe = tmp_path / "StarCitizen.exe"; exe.write_bytes(b"x")
+    cls = _cls(tmp_path)
+    opened = []
+    def serve(*a, **k): raise OSError("address in use")
+    monkeypatch.setattr(cli, "find_exe", lambda *a, **k: (exe, [exe]))
+    monkeypatch.setattr(schema, "load", lambda p: None)
+    monkeypatch.setattr(schema, "response_class", lambda s: cls)
+    monkeypatch.setattr(web, "serve", serve)
+    monkeypatch.setattr(cli.webbrowser, "open", opened.append)
+    with pytest.raises(SystemExit) as e:
+        cli.main([])
+    assert e.value.code not in (0, None)
+    assert "address in use" in capsys.readouterr().err
+    assert opened == []
+
+
+# --- scripts/service.sh ---
+
+SERVICE_SH = __import__("pathlib").Path(__file__).resolve().parent.parent / "scripts" / "service.sh"
+
+
+def run_service(tmp_path, action, **env):
+    stub = tmp_path / "stubctl"
+    stub.write_text(f'#!/bin/sh\necho "$@" >> "{tmp_path}/calls"\n')
+    stub.chmod(0o755)
+    fake = tmp_path / "fake-starlemetry"
+    fake.write_text(""); fake.chmod(0o755)
+    full = {"PATH": "/usr/bin:/bin", "HOME": str(tmp_path), "XDG_CONFIG_HOME": str(tmp_path / "cfg"),
+            "SYSTEMCTL": str(stub), "STARLEMETRY_BIN": str(fake), **env}
+    return subprocess.run(["sh", str(SERVICE_SH), action], env=full, capture_output=True, text=True)
+
+
+def unit_path(tmp_path):
+    return tmp_path / "cfg" / "systemd" / "user" / "starlemetry-web.service"
+
+
+def test_service_install_writes_unit(tmp_path):
+    exe = tmp_path / "Star Citizen" / "StarCitizen.exe"
+    exe.parent.mkdir()
+    exe.write_text("")
+    r = run_service(tmp_path, "install", SC_EXE=str(exe))
+    assert r.returncode == 0, r.stderr
+    unit = unit_path(tmp_path).read_text()
+    assert f'"--exe" "{exe}"' in unit
+    assert '"--bind" "0.0.0.0"' in unit
+    assert "Restart=on-failure" in unit and "WantedBy=default.target" in unit
+    calls = (tmp_path / "calls").read_text().splitlines()
+    assert calls == ["--user daemon-reload", "--user enable starlemetry-web", "--user restart starlemetry-web"]
+
+
+def test_service_install_needs_sc_exe(tmp_path):
+    for env in ({}, {"SC_EXE": str(tmp_path / "missing.exe")}):
+        r = run_service(tmp_path, "install", **env)
+        assert r.returncode == 1 and "SC_EXE" in r.stderr
+        assert not unit_path(tmp_path).exists()
+        assert not (tmp_path / "calls").exists()
+
+
+def test_service_install_needs_venv(tmp_path):
+    exe = tmp_path / "sc.exe"
+    exe.write_text("")
+    r = run_service(tmp_path, "install", SC_EXE=str(exe), STARLEMETRY_BIN=str(tmp_path / "nope"))
+    assert r.returncode == 1 and "uv venv" in r.stderr
+    assert not unit_path(tmp_path).exists()
+
+
+def test_service_install_absolute_exe_and_dollar(tmp_path):
+    d = tmp_path / "a$b"
+    d.mkdir()
+    (d / "sc.exe").write_text("")
+    r = run_service(tmp_path, "install", SC_EXE=str(d / "sc.exe"))
+    assert r.returncode == 0, r.stderr
+    assert f'"{tmp_path}/a$$b/sc.exe"' in unit_path(tmp_path).read_text()
+
+
+def test_service_uninstall(tmp_path):
+    exe = tmp_path / "sc.exe"
+    exe.write_text("")
+    run_service(tmp_path, "install", SC_EXE=str(exe))
+    (tmp_path / "calls").unlink()
+    r = run_service(tmp_path, "uninstall")
+    assert r.returncode == 0, r.stderr
+    assert not unit_path(tmp_path).exists()
+    assert (tmp_path / "calls").read_text().splitlines()[0] == "--user disable --now starlemetry-web"

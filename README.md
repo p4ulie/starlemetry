@@ -10,6 +10,16 @@ Reads Star Citizen's local gRPC telemetry feed (server-streaming RPC on port 294
 uv venv && uv pip install -e .    # or: pipx install .   (Python >= 3.11)
 ```
 
+### Windows: download and run
+
+1. Turn telemetry on first (see "Enable telemetry" below): add the line `server.game.telemetry.enabled=1` to `C:\Program Files\Roberts Space Industries\StarCitizen\PTU\user.cfg` (create the file if it does not exist), then restart the game. Notepad saves it as `user.cfg.txt` unless you choose "Save as type: All files".
+2. Download `starlemetry.exe` from the latest [release](../../releases) and put it anywhere.
+3. Double-click it. Windows may say "Windows protected your PC" because the file is not code-signed: click **More info**, then **Run anyway**.
+4. A black window opens, starlemetry finds Star Citizen on your drives (PTU first, then LIVE), starts the dashboard and opens it in your browser at `http://127.0.0.1:2943/`. Close the window to stop it.
+5. To see it on a phone, run `starlemetry.exe web --exe "<path to StarCitizen.exe>" --bind 0.0.0.0` from a terminal and open `http://<your-pc-ip>:2943/` on the phone. Windows will ask whether to allow it through the firewall: allow it on private networks only.
+
+If it says it cannot find the game, it lists every place it looked. Run it from a terminal with `starlemetry.exe web --exe "D:\Games\StarCitizen\PTU\Bin64\StarCitizen.exe"` instead, or set `SC_EXE` to that path.
+
 ## Enable telemetry
 
 The feed exists in the PTU only, is off by default, and CIG has toggled it between builds. Enable it with the line `server.game.telemetry.enabled=1` in `StarCitizen/PTU/user.cfg` (dotted form; the dashed `server-game-telemetry-enabled 1` is ignored there), then restart the game. `Game.log` should show `Local services server is running on 127.0.0.1:2942` once your character spawns. If you changed `grpc.client.server.port`, pass `--port` (default 2942).
@@ -40,6 +50,18 @@ Shortcut: `SC_EXE=.../PTU/Bin64/StarCitizen.exe mise run dash` (extra args pass 
 `starlemetry web` serves a glanceable page (Auto, Player, Vehicle, Combat, Game, Raw tabs; Auto shows Vehicle when you sit in one, else Player) and pushes every frame to it live. Open `http://127.0.0.1:2943/` on the same machine. Add `#vehicle`, `#player` etc. to the URL to pin a tab. For a phone or tablet on the LAN, add `--bind 0.0.0.0` and open `http://<pc-ip>:2943/`. The server only answers requests addressed to `localhost` or an IP (not other hostnames), which blocks DNS-rebinding from web pages.
 
 > **Security:** `--bind 0.0.0.0` has no authentication, like `grpc.client.server.external=1`: anyone on the LAN can read your telemetry. Use it only on a trusted network and stop it when done.
+
+## Linux: run as a user service
+
+Keep the web second screen running in the background (starts at login):
+
+```sh
+SC_EXE=/path/to/StarCitizen/PTU/Bin64/StarCitizen.exe mise run service:install
+mise run service:logs        # follow the log
+mise run service:uninstall
+```
+
+It binds `0.0.0.0` so your phone can reach it; installing again replaces the unit and restarts the service. For a phone to connect, open TCP 2943 to your LAN only, e.g. `sudo ufw allow from 192.168.1.0/24 to any port 2943 proto tcp`. The service has no authentication and runs from every login: see the Security note under "Second screen". To keep it local-only, install with `STARLEMETRY_BIND=127.0.0.1`.
 
 ## Development
 
