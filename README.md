@@ -77,3 +77,7 @@ It binds `0.0.0.0` so your phone can reach it; installing again replaces the uni
 uv venv && uv pip install -e '.[dev]'
 .venv/bin/pytest -q
 ```
+
+## License
+
+MIT, see [LICENSE](LICENSE).

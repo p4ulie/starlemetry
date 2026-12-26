@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Licensed under MIT (`LICENSE`, `pyproject.toml`).
+
 ## 0.3.2 — 2026-12-22
 
 - The feed runs on 5.0 LIVE: the double-click start looks for LIVE before PTU, and the README and service hint point at `LIVE` paths.
