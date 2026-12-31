@@ -14,7 +14,14 @@ import pytest
 import rich.console
 from google.protobuf import descriptor_pb2
 
-from starlemetry import cli, dash, log, schema, stream, web
+from starlemetry import cli, config, dash, log, schema, stream, web
+
+
+@pytest.fixture(autouse=True)
+def _own_config_dir(tmp_path, monkeypatch):
+    # No test may read or overwrite the developer's saved options.
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "xdg"))
+    monkeypatch.setenv("APPDATA", str(tmp_path / "xdg"))
 
 
 def start_fake_on(port, frames):
@@ -309,7 +316,7 @@ def test_web_cli_defaults(tmp_path, monkeypatch):
     exe = tmp_path / "e.exe"; exe.write_bytes(b"x" + fake_fdp().SerializeToString())
     lg = tmp_path / "l.jsonl"; log.write(lg, [])
     got = []
-    monkeypatch.setattr(web, "serve", lambda cls, src, bind, port, replay=False: got.append((bind, port)))
+    monkeypatch.setattr(web, "serve", lambda cls, src, bind, port, replay=False, **kw: got.append((bind, port)))
     cli.main(["web", "--exe", str(exe), "--replay", str(lg)])
     assert got == [("0.0.0.0", 2943)]
 
@@ -393,7 +400,7 @@ def test_noarg_found_starts_web(tmp_path, monkeypatch):
     monkeypatch.setattr(cli, "find_exe", lambda *a, **k: (exe, [exe]))
     monkeypatch.setattr(schema, "load", lambda p: None)
     monkeypatch.setattr(schema, "response_class", lambda s: cls)
-    def serve(c, src, bind, port, replay=False, on_ready=None):
+    def serve(c, src, bind, port, replay=False, on_ready=None, **kw):
         served.append((bind, port)); on_ready()
     monkeypatch.setattr(web, "serve", serve)
     monkeypatch.setattr(cli.webbrowser, "open", opened.append)
@@ -417,6 +424,130 @@ def test_noarg_bind_error_exits_without_browser(tmp_path, monkeypatch, capsys):
     assert e.value.code not in (0, None)
     assert "address in use" in capsys.readouterr().err
     assert opened == []
+
+
+# --- saved options ---
+
+def test_config_roundtrip_is_private(tmp_path):
+    exe = tmp_path / "sc.exe"; exe.write_bytes(b"x")
+    assert config.load() == {}
+    config.save({"bind": "127.0.0.1", "web_port": "8796", "host": " 10.0.0.2 ", "port": 3000,
+                 "exe": str(exe), "protoset": "", "passphrase": "a-b"})
+    assert config.load() == {"bind": "127.0.0.1", "web_port": 8796, "host": "10.0.0.2", "port": 3000,
+                             "exe": str(exe), "passphrase": "a-b"}
+    assert config.path().is_relative_to(tmp_path)
+    if sys.platform != "win32":
+        assert config.path().stat().st_mode & 0o777 == 0o600
+
+
+def test_config_keeps_passphrase_until_cleared():
+    config.save({"passphrase": "a-b"})
+    config.save({"passphrase": "", "web_port": 8796})
+    assert config.load() == {"passphrase": "a-b", "web_port": 8796}
+    config.save({"clear_passphrase": True})
+    assert config.load() == {}
+
+
+@pytest.mark.parametrize("bad", [
+    {"web_port": "0"}, {"port": "70000"}, {"port": "x"}, {"bind": "192.168.1.5"},
+    {"host": "a b"}, {"exe": "/no/such.exe"}, {"nonsense": 1}])
+def test_config_save_rejects_bad_values(bad):
+    with pytest.raises(ValueError):
+        config.save(bad)
+    assert not config.path().exists()
+
+
+def test_config_load_survives_a_broken_file(capsys):
+    config.path().parent.mkdir(parents=True)
+    config.path().write_text("{not json")
+    assert config.load() == {} and "config.json" in capsys.readouterr().err
+    config.path().write_text('{"web_port": "nope", "port": 3000, "other": 1}')
+    assert config.load() == {"port": 3000}
+
+
+def test_saved_options_apply_and_command_line_wins(tmp_path, monkeypatch):
+    exe = tmp_path / "e.exe"; exe.write_bytes(b"x" + fake_fdp().SerializeToString())
+    config.save({"bind": "127.0.0.1", "web_port": 8796, "exe": str(exe), "host": "10.0.0.2",
+                 "port": 3000, "passphrase": "saved"})
+    got, live = [], []
+    monkeypatch.delenv("STARLEMETRY_PASSPHRASE", raising=False)
+    monkeypatch.setattr(stream, "frames", lambda host, port, passphrase: live.append((host, port, passphrase())))
+    monkeypatch.setattr(web, "serve", lambda cls, src, bind, port, **kw: got.append((bind, port, kw["overridden"])))
+    cli.main(["web"])
+    cli.main(["web", "--web-port", "9000", "--host", "h", "--passphrase", "cli"])
+    assert got == [("127.0.0.1", 8796, []), ("127.0.0.1", 9000, ["host", "web_port", "passphrase"])]
+    assert live == [("10.0.0.2", 3000, "saved"), ("h", 3000, "cli")]
+
+
+def test_noarg_uses_saved_exe_and_port(tmp_path, monkeypatch):
+    exe = tmp_path / "e.exe"; exe.write_bytes(b"x" + fake_fdp().SerializeToString())
+    config.save({"exe": str(exe), "web_port": 8796})
+    served, opened = [], []
+    monkeypatch.setattr(cli, "find_exe", lambda *a, **k: (None, []))
+    monkeypatch.setattr(web, "serve", lambda c, s, bind, port, on_ready=None, **kw: (served.append(port), on_ready()))
+    monkeypatch.setattr(cli.webbrowser, "open", opened.append)
+    cli.main([])
+    assert served == [8796] and opened == ["http://127.0.0.1:8796/"]
+
+
+def _options_server(tmp_path, **kw):
+    srv = web.make_server(_cls(tmp_path), iter([]), "127.0.0.1", 0, **kw)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    return srv, f"http://127.0.0.1:{srv.server_address[1]}"
+
+
+def _fetch(url, body=None, **headers):
+    if body is not None:
+        headers = {"Content-Type": "application/json", **headers}
+        body = body if isinstance(body, bytes) else json.dumps(body).encode()
+    try:
+        r = urllib.request.urlopen(urllib.request.Request(url, data=body, headers=headers), timeout=5)
+    except urllib.error.HTTPError as e:
+        r = e
+    with r:
+        return r.status, r.read().decode()
+
+
+def test_is_local():
+    assert all(map(web.is_local, ["127.0.0.1", "::1", "::ffff:127.0.0.1"]))
+    assert not any(map(web.is_local, ["192.168.1.5", "10.0.0.1", "fe80::1", "::ffff:192.168.1.5"]))
+
+
+def test_options_page_saves_from_this_machine(tmp_path):
+    srv, base = _options_server(tmp_path, running={"web_port": 2943, "exe": None}, overridden=["web_port"])
+    assert "starlemetry options" in _fetch(base + "/options")[1]
+    assert _fetch(base + "/style.css")[0] == 200
+    status, text = _fetch(base + "/options.json", {"web_port": "8796", "passphrase": "s3cret"}, Origin=base)
+    assert status == 200 and "next start" in text
+    assert config.load() == {"web_port": 8796, "passphrase": "s3cret"}
+    status, text = _fetch(base + "/options.json")
+    d = json.loads(text)
+    assert d["values"] == {"web_port": 8796} and d["passphrase_saved"] and d["overridden"] == ["web_port"]
+    assert "s3cret" not in text
+    status, text = _fetch(base + "/options.json", {"web_port": "no"})
+    assert status == 400 and "web_port" in text
+    assert _fetch(base + "/options.json", b"[1")[0] == 400
+    srv.shutdown()
+
+
+def test_options_refused_from_another_machine(tmp_path, monkeypatch):
+    srv, base = _options_server(tmp_path)
+    monkeypatch.setattr(web, "is_local", lambda addr: False)
+    for url, body in (("/options", None), ("/options.json", None), ("/options.json", {"web_port": 8796})):
+        status, text = _fetch(base + url, body)
+        assert status == 403 and "only" in text and "127.0.0.1" in text
+    assert not config.path().exists()
+    assert _fetch(base + "/")[0] == 200  # the dashboard itself stays open to the LAN
+    srv.shutdown()
+
+
+def test_options_refuses_other_web_pages(tmp_path):
+    # A hostile page open in this PC's browser also connects from 127.0.0.1.
+    srv, base = _options_server(tmp_path)
+    assert _fetch(base + "/options.json", {"web_port": 8796}, Origin="http://evil.example")[0] == 403
+    assert _fetch(base + "/options.json", {"web_port": 8796}, **{"Content-Type": "text/plain"})[0] == 403
+    assert not config.path().exists()
+    srv.shutdown()
 
 
 # --- scripts/service.sh ---
@@ -447,7 +578,7 @@ def test_service_install_writes_unit(tmp_path):
     assert r.returncode == 0, r.stderr
     unit = unit_path(tmp_path).read_text()
     assert f'"--exe" "{exe}"' in unit
-    assert '"--bind" "0.0.0.0"' in unit
+    assert "--bind" not in unit  # or the bind saved on the options page would never apply
     assert "Restart=on-failure" in unit and "WantedBy=default.target" in unit
     calls = (tmp_path / "calls").read_text().splitlines()
     assert calls == ["--user daemon-reload", "--user enable starlemetry-web", "--user restart starlemetry-web"]

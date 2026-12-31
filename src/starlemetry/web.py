@@ -10,6 +10,8 @@ from urllib.parse import urlsplit
 from google.protobuf.json_format import Error as JsonError, MessageToDict
 from google.protobuf.message import DecodeError, Message
 
+from . import config
+
 
 def frame_json(cls: type[Message], t: int, raw: bytes) -> str:
     ms = t // 1_000_000
@@ -40,7 +42,16 @@ class Hub:
             return self._seq, self._data
 
 
-def make_server(cls, source: Iterable[tuple[int, bytes]], bind: str, port: int, replay: bool = False) -> ThreadingHTTPServer:
+def is_local(addr: str) -> bool:
+    """True when the connection comes from this machine itself."""
+    ip = ipaddress.ip_address(addr)
+    return (getattr(ip, "ipv4_mapped", None) or ip).is_loopback
+
+
+def make_server(cls, source: Iterable[tuple[int, bytes]], bind: str, port: int, replay: bool = False,
+                running: dict | None = None, overridden: list[str] = []) -> ThreadingHTTPServer:
+    """`running` and `overridden` only feed the options page: the values in use now, and
+    which of them came from the command line."""
     hub = Hub()
 
     def pump():
@@ -63,16 +74,48 @@ def make_server(cls, source: Iterable[tuple[int, bytes]], bind: str, port: int, 
                 return False
             return h == "127.0.0.1" or bind == "0.0.0.0"
 
+        def reply(self, code: int, ctype: str, body: bytes) -> None:
+            self.send_response(code)
+            self.send_header("Content-Type", f"{ctype}; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def page(self, name: str, ctype: str = "text/html") -> None:
+            self.reply(200, ctype, (resources.files("starlemetry") / "static" / name).read_bytes())
+
+        def local_only(self) -> bool:
+            if is_local(self.client_address[0]):
+                return True
+            self.reply(403, "text/plain", f"Options can only be viewed and changed on the computer that runs "
+                       f"starlemetry. Open http://127.0.0.1:{self.server.server_address[1]}/options there.\n".encode())
+            return False
+
+        def options_json(self) -> None:
+            saved = config.load()
+            # Show what is running for anything not saved, so that Save keeps the current setup.
+            now = {k: v for k, v in (running or {}).items() if v is not None and k != "passphrase"}
+            if "exe" in saved or "protoset" in saved:
+                now.pop("exe", None), now.pop("protoset", None)  # both at once cannot be saved
+            values = {**now, **saved}
+            secret = values.pop("passphrase", None)
+            self.reply(200, "application/json", json.dumps(
+                {"values": values, "passphrase_saved": bool(secret), "overridden": overridden,
+                 "path": str(config.path())}, default=str).encode())
+
         def do_GET(self):
             if not self.host_ok():
                 self.send_error(403)
             elif self.path == "/":
-                body = (resources.files("starlemetry") / "static/index.html").read_bytes()
-                self.send_response(200)
-                self.send_header("Content-Type", "text/html; charset=utf-8")
-                self.send_header("Content-Length", str(len(body)))
-                self.end_headers()
-                self.wfile.write(body)
+                self.page("index.html")
+            elif self.path == "/style.css":
+                self.page("style.css", "text/css")
+            elif self.path == "/options":
+                if self.local_only():
+                    self.page("options.html")
+            elif self.path == "/options.json":
+                if self.local_only():
+                    self.options_json()
             elif self.path == "/events":
                 self.send_response(200)
                 self.send_header("Content-Type", "text/event-stream")
@@ -90,6 +133,32 @@ def make_server(cls, source: Iterable[tuple[int, bytes]], bind: str, port: int, 
             else:
                 self.send_error(404)
 
+        def do_POST(self):
+            if not self.host_ok() or self.path != "/options.json":
+                self.send_error(403 if self.path == "/options.json" else 404)
+                return
+            if not self.local_only():
+                return
+            # Another web page open in this PC's browser also connects from here. It cannot send
+            # JSON across origins without a preflight (never answered), nor fake its Origin.
+            origin = self.headers.get("Origin")
+            if self.headers.get_content_type() != "application/json" or (
+                    origin and urlsplit(origin).netloc != self.headers.get("Host")):
+                self.reply(403, "text/plain", b"Refused: the request did not come from the options page.\n")
+                return
+            try:
+                size = int(self.headers.get("Content-Length", 0))
+                if not 0 < size <= 65536:
+                    raise ValueError("bad request size")
+                form = json.loads(self.rfile.read(size))
+                if not isinstance(form, dict):
+                    raise ValueError("expected an object")
+                config.save(form)
+            except (ValueError, OSError) as e:
+                self.reply(400, "text/plain", f"Not saved. {e}\n".encode())
+                return
+            self.reply(200, "text/plain", b"Saved. It applies at the next start of starlemetry.\n")
+
         def log_message(self, *a):
             pass
 
@@ -106,8 +175,8 @@ def make_server(cls, source: Iterable[tuple[int, bytes]], bind: str, port: int, 
     return srv
 
 
-def serve(cls, source, bind: str, port: int, replay: bool = False, on_ready=None) -> None:
-    srv = make_server(cls, source, bind, port, replay)
+def serve(cls, source, bind: str, port: int, replay: bool = False, on_ready=None, **options) -> None:
+    srv = make_server(cls, source, bind, port, replay, **options)
     port = srv.server_address[1]
     # 0.0.0.0 is not an address a browser can open: name this PC, and say the LAN works too.
     print(f"http://127.0.0.1:{port}/ (on the LAN: http://<this-pc-ip>:{port}/)" if bind == "0.0.0.0"

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- An options page at `/options` saves the `web` settings (serve address and port, game path, host, port, passphrase) for the next start. It answers only the computer starlemetry runs on.
+- `web` no longer needs `--exe` or `--protoset` when one is saved.
+- The user service passes `--bind` only when `STARLEMETRY_BIND` is set, so the saved address applies; reinstall the service to pick this up.
 - Licensed under MIT (`LICENSE`, `pyproject.toml`).
 
 ## 0.3.2 — 2026-12-22

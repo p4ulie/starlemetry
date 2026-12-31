@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>starlemetry options</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+  <h1>starlemetry options</h1>
+  <p><a href="./">Back to the dashboard</a></p>
+  <form id="form">
+    <div class="card">
+      <label>Serve on
+        <select name="bind">
+          <option value="">Default (the whole LAN)</option>
+          <option value="0.0.0.0">The whole LAN (0.0.0.0)</option>
+          <option value="127.0.0.1">This computer only (127.0.0.1)</option>
+        </select></label>
+      <label>Web port <input name="web_port" type="number" min="1" max="65535" placeholder="2943"></label>
+    </div>
+    <div class="card">
+      <label>Path to StarCitizen.exe <input name="exe" autocomplete="off" spellcheck="false"></label>
+      <label>Or a schema file (.protoset) <input name="protoset" autocomplete="off" spellcheck="false"></label>
+      <label>Game host <input name="host" placeholder="127.0.0.1" autocomplete="off" spellcheck="false"></label>
+      <label>Game telemetry port <input name="port" type="number" min="1" max="65535" placeholder="2942"></label>
+      <label>Telemetry passphrase <input name="passphrase" type="password" autocomplete="new-password"></label>
+      <label><input name="clear_passphrase" type="checkbox">Forget the saved passphrase</label>
+    </div>
+    <p class="sub">Changes apply at the next start of starlemetry. Empty fields use the default.</p>
+    <p class="sub" id="note"></p>
+    <button>Save</button>
+  </form>
+  <p id="result" role="status"></p>
+</main>
+<script>
+"use strict";
+const form = document.getElementById("form"), result = document.getElementById("result");
+const say = t => { result.textContent = t; };
+
+async function load() {
+  const r = await fetch("options.json");
+  if (!r.ok) return say(await r.text());
+  const d = await r.json();
+  for (const el of form.elements) if (el.name in d.values) el.value = d.values[el.name];
+  form.passphrase.placeholder = d.passphrase_saved ? "Saved (leave empty to keep it)" : "Read from the game profile";
+  document.getElementById("note").textContent = `Saved in ${d.path}.` + (d.overridden.length
+    ? ` This run was started with ${d.overridden.join(", ")} on the command line, which wins over what is saved here.` : "");
+}
+
+form.onsubmit = async e => {
+  e.preventDefault();
+  const body = Object.fromEntries(new FormData(form));
+  body.clear_passphrase = form.clear_passphrase.checked;
+  say("Saving…");
+  try {
+    const r = await fetch("options.json", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
+    const text = await r.text();
+    if (r.ok) { form.passphrase.value = ""; form.clear_passphrase.checked = false; await load(); }
+    say(text);
+  } catch (err) { say("Not saved: starlemetry is not answering."); }
+};
+load().catch(() => say("Could not read the options: starlemetry is not answering."));
+</script>
+</body>
+</html>

@@ -26,7 +26,7 @@ install)
 Description=starlemetry web second screen
 
 [Service]
-ExecStart=$(q "$bin") $(q web) $(q --exe) $(q "$sc") $(q --bind) $(q "${STARLEMETRY_BIND:-0.0.0.0}")
+ExecStart=$(q "$bin") $(q web) $(q --exe) $(q "$sc")${STARLEMETRY_BIND:+ $(q --bind) $(q "$STARLEMETRY_BIND")}
 Restart=on-failure
 RestartSec=5
 
