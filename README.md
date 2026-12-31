@@ -20,6 +20,13 @@ uv venv && uv pip install -e .    # or: pipx install .   (Python >= 3.11)
 
 If it says it cannot find the game, it lists every place it looked. Run it from a terminal with `starlemetry.exe web --exe "D:\Games\StarCitizen\LIVE\Bin64\StarCitizen.exe"` instead, or set `SC_EXE` to that path.
 
+### Linux: download and run
+
+1. Turn telemetry on (see "Enable telemetry" below).
+2. Download `starlemetry-linux-x86_64` from the latest [release](../../releases) and make it executable: `chmod +x starlemetry-linux-x86_64`. It needs no Python; it is built on Ubuntu 22.04, so it needs glibc 2.35 or newer.
+3. The game runs under Wine and its folder can be anywhere, so name it the first time: `./starlemetry-linux-x86_64 web --exe "<prefix>/drive_c/Program Files/Roberts Space Industries/StarCitizen/LIVE/Bin64/StarCitizen.exe"`
+4. Open `http://127.0.0.1:2943/options` and press **Save**. From then on `./starlemetry-linux-x86_64` alone starts the dashboard and opens your browser.
+
 ## Enable telemetry
 
 The feed is off by default, and CIG has toggled it between builds. Put these lines in `StarCitizen/LIVE/user.cfg` (create it next to `Bin64/`; under Wine that is inside the prefix, e.g. `drive_c/Program Files/Roberts Space Industries/StarCitizen/LIVE/user.cfg`):

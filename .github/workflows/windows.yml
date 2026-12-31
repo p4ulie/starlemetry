@@ -1,4 +1,4 @@
-name: Windows exe
+name: Binaries
 
 on:
   push:
@@ -30,3 +30,34 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/')
         with:
           files: dist/starlemetry.exe
+
+  linux:
+    # After the Windows job, so the two never race to create the same release.
+    needs: build
+    # The oldest runner on offer: a PyInstaller binary needs a glibc at least as new as the one it was built on.
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: pip install . pyinstaller
+      - run: pyinstaller --onefile --name starlemetry-linux-x86_64 --collect-data starlemetry src/starlemetry/__main__.py
+      - name: Check the bundle contains the web pages
+        run: |
+          list=$(pyi-archive_viewer -l -b dist/starlemetry-linux-x86_64)
+          for f in index.html options.html style.css; do
+            echo "$list" | grep -qF "$f" || { echo "$f missing from bundle"; exit 1; }
+          done
+      - name: Smoke test
+        run: dist/starlemetry-linux-x86_64 --help
+      - uses: actions/upload-artifact@v5
+        with:
+          name: starlemetry-linux
+          path: dist/starlemetry-linux-x86_64
+      - uses: softprops/action-gh-release@v2
+        if: startsWith(github.ref, 'refs/tags/')
+        with:
+          files: dist/starlemetry-linux-x86_64

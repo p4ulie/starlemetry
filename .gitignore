@@ -4,3 +4,6 @@ __pycache__/
 *.protoset
 *.egg-info/
 .envrc
+build/
+dist/
+*.spec

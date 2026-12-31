@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- A one-file Linux program, `starlemetry-linux-x86_64`, built by GitHub Actions and attached to tagged releases next to the Windows exe.
 - An options page at `/options` saves the `web` settings (serve address and port, game path, host, port, passphrase) for the next start. It answers only the computer starlemetry runs on.
 - `web` no longer needs `--exe` or `--protoset` when one is saved.
 - The user service passes `--bind` only when `STARLEMETRY_BIND` is set, so the saved address applies; reinstall the service to pick this up.
